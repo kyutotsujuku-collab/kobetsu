@@ -29,16 +29,33 @@
   }
 
   // ---------- 送信（任意：Googleフォーム） ----------
+  // 段階（stage）：'none'＝未着手／'r3'＝新規を終え3日後の再チェック待ち／'r7'＝1週間後（または再確認）の再チェック待ち／'done'＝修得
+  // 予定モードでないときは themeStatus から：'none'／'l1'＝学習中／'l2'＝あと1回／'done'＝修得
+  function stageOf(set, th) {
+    if (D.plan) { const s = (ST.th || {})[set.id + '/' + th.id]; return s ? s.stage : 'none'; }
+    return ['none', 'l1', 'l2', 'done'][themeStatus(set, th).level];
+  }
   function report(session, set, th) {
-    const F = D.form; if (!F || !F.action) return;
-    const correct = th.questions.filter(q => session.results[q.id] === true).length;
-    const fd = new FormData();
-    const put = (k, v) => { if (F.entries[k]) fd.append(F.entries[k], v); };
-    put('student', D.student); put('set', set.exam + ' ' + set.subject); put('theme', th.id + ' ' + th.title);
-    put('score', correct + '/' + th.questions.length); put('date', session.date);
-    put('detail', th.questions.map(q => q.id + ':' + (session.results[q.id] === true ? 'o' : session.results[q.id] === false ? 'x' : '-')).join(' '));
-    put('status', themeStatus(set, th).label);
-    try { fetch(F.action, { method: 'POST', mode: 'no-cors', body: fd }); } catch (e) {}
+    try {
+      const F = D.form; if (!F || !F.action) return;
+      const correct = th.questions.filter(q => session.results[q.id] === true).length;
+      const detail = th.questions.map(q => q.id + ':' + (session.results[q.id] === true ? 'o' : session.results[q.id] === false ? 'x' : '-')).join(' ');
+      const fd = new FormData();
+      if (F.entry) {           // 1項目に JSON をまとめて入れる形
+        const state = {}; D.sets.forEach(s => s.themes.forEach(t => { state[s.id + '/' + t.id] = stageOf(s, t); }));
+        const cur = D.plan && ST.th ? ST.th[set.id + '/' + th.id] : null;
+        fd.append(F.entry, JSON.stringify({ v: 2, slug: D.slug, student: D.student, date: session.date, ts: new Date().toISOString(),
+          set: set.id, exam: set.exam, subject: set.subject, theme: th.id, title: th.title, kind: session.kind || 'free',
+          score: correct + '/' + th.questions.length, detail, stage: stageOf(set, th), due: cur && cur.due ? cur.due : null, state }));
+      } else {
+        if (!F.entries) return;
+        const put = (k, v) => { if (F.entries[k]) fd.append(F.entries[k], v); };
+        put('student', D.student); put('set', set.exam + ' ' + set.subject); put('theme', th.id + ' ' + th.title);
+        put('score', correct + '/' + th.questions.length); put('date', session.date);
+        put('detail', detail); put('status', themeStatus(set, th).label);
+      }
+      const p = fetch(F.action, { method: 'POST', mode: 'no-cors', body: fd }); if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
   }
 
   // ---------- 画面 ----------
@@ -90,20 +107,29 @@
     const w = $('#wrong'); if (w) w.onclick = () => quiz(set, th, s.wrongNow);
   }
 
-  function quiz(set, th, qs) {
+  function quiz(set, th, qs, opt) {
+    opt = opt || {};
     const col = COLORS[set.group] || '#455a64';
-    const results = {}; let i = 0;
-    const order = qs.slice();
+    const results = {}; const first = {}; let i = 0; let round = 1; let shown = false;
+    let order = qs.slice();
+    const inputOf = q => q.input ? (Array.isArray(q.input) ? q.input : [q.input]) : null;
+    function showInput(q) {
+      h(`<header style="--c:${col}"><p class="kick">${esc(opt.label || '')}${round > 1 ? '　やり直し' : ''}</p><p class="sub">${esc(th.title)}　${i + 1} / ${order.length}</p></header>
+        <div class="inp" style="--c:${col}"><p class="lab">インプット</p><ul>${inputOf(q).map(x => '<li>' + esc(x) + '</li>').join('')}</ul></div>
+        <button class="pri wide" id="go" style="--c:${col}">覚えた。問題へ</button>`);
+      $('#go').onclick = () => { shown = true; render(); };
+    }
     function render() {
       if (i >= order.length) return finish();
       const q = order[i];
+      if (opt.done && (opt.input || round > 1) && !shown && inputOf(q)) return showInput(q);
       let body = '';
       if (q.type === 'choice') body = q.choices.map((c, k) => `<button class="opt" data-k="${k + 1}">${CIRC[k]}　${esc(c)}</button>`).join('');
       else if (q.type === 'multi') body = q.choices.map((c, k) => `<button class="opt" data-k="${k + 1}">${CIRC[k]}　${esc(c)}</button>`).join('') + `<p class="hint">当てはまるものをすべて選んでから「決定」</p><button class="pri" id="dec">決定</button>`;
       else if (q.type === 'tf') body = `<button class="opt" data-k="true">○ 正しい</button><button class="opt" data-k="false">× 誤り</button>`;
       else body = `<div class="ans"><input id="txt" placeholder="答えを書く（省略可）" autocomplete="off"><button class="pri" id="show">答えを見る</button></div>`;
-      h(`<header style="--c:${col}"><a class="back" href="#t/${set.id}/${th.id}">← やめる</a><p class="sub">${esc(th.title)}　${i + 1} / ${order.length}</p></header>
-        <div class="q"><p class="qt"><span class="qid">${esc(q.id)}</span>${esc(q.q)}</p>${body}<div id="fb"></div></div>`);
+      h(`<header style="--c:${col}">${opt.done ? `<p class="kick">${esc(opt.label || '')}${round > 1 ? '　やり直し' : ''}</p>` : `<a class="back" href="#t/${set.id}/${th.id}">← やめる</a>`}<p class="sub">${esc(th.title)}　${i + 1} / ${order.length}</p></header>
+        <div class="q">${opt.done && inputOf(q) ? '<p class="lab out">アウトプット</p>' : ''}<p class="qt"><span class="qid">${esc(q.id)}</span>${esc(q.q)}</p>${body}<div id="fb"></div></div>`);
       if (q.type === 'multi') {
         app.querySelectorAll('.opt').forEach(b => b.onclick = () => b.classList.toggle('sel'));
         $('#dec').onclick = () => { const sel = [...app.querySelectorAll('.opt.sel')].map(b => +b.dataset.k); $('#dec').disabled = true; multiJudge(q, sel); };
@@ -111,15 +137,15 @@
       const sh = $('#show'); if (sh) sh.onclick = () => selfJudge(q);
     }
     function feedback(q, ok, chosen) {
-      results[q.id] = ok;
+      results[q.id] = ok; if (first[q.id] === undefined) first[q.id] = ok;
       let ansTxt = q.type === 'multi' ? q.answer.map(a => CIRC[a - 1] + '　' + q.choices[a - 1]).join('　／　') : q.type === 'choice' ? CIRC[q.answer - 1] + '　' + q.choices[q.answer - 1] : q.type === 'tf' ? (q.answer ? '○ 正しい' : '× 誤り') : q.answer;
       $('#fb').innerHTML = `<div class="res ${ok ? 'ok' : 'ng'}"><b>${ok ? '○ 正解' : '× 不正解'}</b>　正解：${esc(ansTxt)}</div>
         <p class="exp">${esc(q.exp || '')}</p>${q.src ? `<p class="src">出典：${esc(q.src)}</p>` : ''}
-        <button class="pri" id="next">${i + 1 < order.length ? '次へ' : '結果を見る'}</button>`;
+        <button class="pri" id="next">${i + 1 < order.length || opt.done ? '次へ' : '結果を見る'}</button>`;
       app.querySelectorAll('.opt').forEach(b => { b.disabled = true;
         if (q.type === 'multi') { const k = +b.dataset.k, inAns = q.answer.includes(k), inSel = b.classList.contains('sel'); if (inAns) b.classList.add('ok'); else if (inSel) b.classList.add('ng'); return; }
         if (String(b.dataset.k) === String(chosen)) b.classList.add(ok ? 'ok' : 'ng'); if (q.type !== 'text' && String(b.dataset.k) === String(q.answer)) b.classList.add('ok'); });
-      $('#next').onclick = () => { i++; render(); };
+      $('#next').onclick = () => { i++; shown = false; render(); };
       $('#next').scrollIntoView({ block: 'nearest' });
     }
     function multiJudge(q, sel) { const a = q.answer.slice().sort().join(','), b = sel.slice().sort().join(','); feedback(q, a === b, null); }
@@ -132,7 +158,33 @@
       $('#y').onclick = () => feedback(q, true, null); $('#n').onclick = () => feedback(q, false, null);
     }
     function finish() {
-      const session = { set: set.id, theme: th.id, date: today(), results: {} };
+      if (opt.done && opt.noLoop) {
+        h(`<header style="--c:${col}"><p class="kick">${esc(opt.label || '')}</p><h1>次は、まとめてアウトプット</h1><p class="sub">${esc(th.title)}</p></header>
+          <p class="note">いま覚えた ${qs.length} 問を、インプットなしで続けて解きます。問題の順番と選択肢の並びは変わります。</p>
+          <button class="pri wide" id="go" style="--c:${col}">はじめる</button>`);
+        $('#go').onclick = () => opt.done(); return;
+      }
+      if (opt.done) {
+        const wrong = order.filter(q => !results[q.id]);
+        if (wrong.length && round < 4) {           // まちがえた問題は、その場でインプットからやり直す
+          round++; order = wrong; i = 0; shown = false;
+          h(`<header style="--c:${col}"><p class="kick">${esc(opt.label || '')}</p><h1>まちがえた ${wrong.length} 問をもう一度</h1><p class="sub">${esc(th.title)}</p></header>
+            <p class="note">インプットを読み直してから、同じ問題にもう一度答えます。できるようになるまで続けます。</p>
+            <button class="pri wide" id="go" style="--c:${col}">続ける</button>`);
+          $('#go').onclick = () => render(); return;
+        }
+        const ses = { set: set.id, theme: th.id, date: today(), kind: opt.kind || '', results: {} };
+        qs.forEach(q => { if (first[q.id] !== undefined) ses.results[q.id] = first[q.id]; });
+        const n1 = qs.filter(q => first[q.id]).length; const perfect = n1 === qs.length;
+        // 記録と段階の更新はここで確定させる（「次へ」を押さずに閉じても進み具合が残るように）→ 直後に送信
+        ST.sessions.push(ses); if (opt.commit) { try { opt.commit(perfect); } catch (e) {} } save(ST); report(ses, set, th);
+        h(`<header style="--c:${col}"><p class="kick">${esc(opt.label || '')}</p><h1>${perfect ? '全問正解' : '1回目 ' + n1 + ' / ' + qs.length + ' → 最後は全部できた'}</h1><p class="sub">${esc(th.title)}</p></header>
+          <ul class="list">${qs.map(q => `<li class="${first[q.id] ? 'ok' : 'ng'}"><b>${first[q.id] ? '○' : '×→○'}</b> ${esc(q.q)}</li>`).join('')}</ul>
+          <p class="done">${esc(opt.after ? opt.after(perfect) : '')}</p>
+          <button class="pri wide" id="nx" style="--c:${col}">次へ</button>`);
+        $('#nx').onclick = () => opt.done(perfect); return;
+      }
+      const session = { set: set.id, theme: th.id, date: today(), kind: order.length === th.questions.length ? 'all' : 'wrong', results: {} };
       // 「前回×だけ」のときは、解かなかった問題は前回の結果を引き継ぐ
       const prev = ST.sessions.filter(x => x.set === set.id && x.theme === th.id).pop();
       th.questions.forEach(q => { if (results[q.id] !== undefined) session.results[q.id] = results[q.id]; else if (prev && prev.results[q.id] !== undefined) session.results[q.id] = prev.results[q.id]; });
@@ -147,8 +199,138 @@
     render();
   }
 
+
+  // ================= 予定モード（D.plan があるとき） =================
+  // D.plan = { start, end（'YYYY-MM-DD'）, weekday_min, holiday_min, factor(省略時0.8), noschool:[日付 または '開始..終了'], off:[同], next:'次回の表示名', now:['setId/themeId', …] }
+  // 流れ：新しいテーマ＝インプット→アウトプット（まちがいはその場でやり直し）→ 3日後の再チェック → 1週間後の再チェック → 修得。
+  // 新しいテーマの順番：P.now があればその順（now 以外は「時間ができたら」）。無ければ th.prio（小さい順）＞ th.gain÷所要時間（大きい順）＞ 並び順。
+  // 日に入りきらないテーマは「時間ができたら」に出す。前の回（他の set）の未着手テーマも同じ候補に入る。
+  const P = D.plan;
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const toDate = s => { const a = s.split('-').map(Number); return new Date(a[0], a[1] - 1, a[2]); };
+  const addDay = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return ymd(d); };
+  const NOW = () => today();
+  const inList = (list, s) => (list || []).some(x => { const r = x.split('..'); return r.length === 2 ? (s >= r[0] && s <= r[1]) : x === s; });
+  const jdate = s => { const d = toDate(s); return (d.getMonth() + 1) + '月' + d.getDate() + '日（' + '日月火水木金土'[d.getDay()] + '）'; };
+  function dayBudget(s) {
+    if (inList(P.off, s)) return 0;
+    const wd = toDate(s).getDay();
+    const base = (wd === 0 || wd === 6 || inList(P.noschool, s)) ? P.holiday_min : P.weekday_min;
+    return Math.round(base * (P.factor || 0.8));
+  }
+  const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const x = a[i]; a[i] = a[j]; a[j] = x; } return a; };
+  // 出し方を変えた問題：q.alt（別パターンの問題。{type,q,choices,answer,exp}）があればそれを使い、選択肢の並びも入れ替える
+  function variant(q) {
+    const v = Object.assign({}, q, q.alt || {}); delete v.alt;
+    if ((v.type === 'choice' || v.type === 'multi') && v.choices) {
+      const perm = shuffle(v.choices.map((_, i) => i)); const ch = v.choices;
+      v.choices = perm.map(i => ch[i]);
+      v.answer = v.type === 'choice' ? perm.indexOf(v.answer - 1) + 1 : v.answer.map(a => perm.indexOf(a - 1) + 1);
+    }
+    return v;
+  }
+  const mix = th => shuffle(th.questions).map(variant);
+  const tmin = th => th.min || Math.max(5, Math.round(3 * th.questions.length));       // 新しいテーマ：1問あたり約3分（インプット→アウトプット＋まとめ）
+  const rmin = th => Math.max(2, Math.round(1 * th.questions.length));                 // 再チェック：1問あたり約1分
+  function allThemes() {
+    const a = []; D.sets.forEach((set, si) => set.themes.forEach((th, ti) => a.push({ set, th, key: set.id + '/' + th.id, prio: th.prio != null ? th.prio : null, eff: th.gain != null ? th.gain / tmin(th) : null, ord: si * 100 + ti })));
+    return a.sort((x, y) => (x.prio != null || y.prio != null) ? ((x.prio != null ? x.prio : 1e9) - (y.prio != null ? y.prio : 1e9)) || (x.ord - y.ord)
+      : (x.eff != null || y.eff != null) ? ((y.eff != null ? y.eff : -1) - (x.eff != null ? x.eff : -1)) || (x.ord - y.ord) : x.ord - y.ord);
+  }
+  // P.now の有効なキー（実在するテーマだけ、重複なし）
+  const nowKeys = () => { const ok = {}; D.sets.forEach(s => s.themes.forEach(t => ok[s.id + '/' + t.id] = 1));
+    return ((P && Array.isArray(P.now)) ? P.now : []).filter((k, i, a) => ok[k] && a.indexOf(k) === i); };
+  // 「今の回」の exam：P.now のセットの exam、無ければ最後のセットの exam。それ以外は前の回として回の名前を添える
+  const curExams = () => { const nk = nowKeys(); const ex = {};
+    if (nk.length) nk.forEach(k => { const st = D.sets.find(s => s.id === k.split('/')[0]); if (st) ex[st.exam] = 1; });
+    else if (D.sets.length) ex[D.sets[D.sets.length - 1].exam] = 1; return ex; };
+  const exl = x => curExams()[x.set.exam] ? '' : ` <span class="hint">（${esc(x.set.exam)}）</span>`;
+  ST.done = ST.done || [];     // [{date, key, kind, min}]  その日に終えた作業（目安の分）
+  ST.th = ST.th || {};         // { key: {stage:'r3'|'r7'|'done', d0, due} }
+  function buildPlan() {
+    const now = NOW(); const first = now > P.start ? now : P.start;
+    const days = []; for (let s = first; s <= P.end; s = addDay(s, 1)) days.push({ date: s, left: dayBudget(s), tasks: [] });
+    const spent = ST.done.filter(x => x.date === now).reduce((v, x) => v + x.min, 0);
+    if (days.length && days[0].date === now) days[0].left = Math.max(0, days[0].left - spent);
+    const all = allThemes(); let mastered = 0; const later = [];
+    const idxOf = due => { for (let i = 0; i < days.length; i++) if (days[i].date >= due && dayBudget(days[i].date) > 0) return i; return -1; };
+    // 1) 再チェック（期日が来たら必ず入れる）
+    all.forEach(x => {
+      const s = ST.th[x.key]; if (!s) return; if (s.stage === 'done') { mastered++; return; }
+      const i = idxOf(s.due); if (i < 0) return;
+      const task = { kind: s.stage, min: rmin(x.th), set: x.set, th: x.th, key: x.key }; days[i].tasks.push(task); days[i].left -= task.min;
+    });
+    // 2) 新しいテーマ（効果の高い順に、空いている日へ。あわせて3日後・1週間後の再チェックの時間も取っておく）
+    //    P.now（["setId/themeId", …]＝その回の冊子の「今回やる」の順）があれば、まずその順に詰める。
+    //    now 以外の未着手テーマ（前の回の分も含む）は日の枠に入れず「時間ができたら」へ（従来の優先順）。
+    const fresh = all.filter(x => !ST.th[x.key]);
+    const nk = nowKeys(); let queue = fresh, rest = [];
+    if (nk.length) { queue = nk.map(k => fresh.find(x => x.key === k)).filter(Boolean); rest = fresh.filter(x => nk.indexOf(x.key) < 0); }
+    queue.forEach(x => {
+      let placed = false;
+      for (let i = 0; i < days.length; i++) {
+        const d = days[i];
+        if (d.left >= tmin(x.th) || (d.left > 0 && d.tasks.length === 0 && d.left === dayBudget(d.date))) {
+          d.tasks.push({ kind: 'first', min: tmin(x.th), set: x.set, th: x.th, key: x.key }); d.left -= tmin(x.th);
+          [['r3', 3], ['r7', 7]].forEach(r => { const j = idxOf(addDay(d.date, r[1])); if (j >= 0) { days[j].tasks.push({ kind: r[0], min: rmin(x.th), set: x.set, th: x.th, key: x.key, future: true }); days[j].left -= rmin(x.th); } });
+          placed = true; break;
+        }
+      }
+      if (!placed) later.push({ kind: 'first', min: tmin(x.th), set: x.set, th: x.th, key: x.key });
+    });
+    rest.forEach(x => later.push({ kind: 'first', min: tmin(x.th), set: x.set, th: x.th, key: x.key }));
+    const ORD = { r3: 0, r7: 0, first: 1 }; days.forEach(d => d.tasks.sort((a, b) => ORD[a.kind] - ORD[b.kind]));
+    return { now, days, later, mastered, total: all.length, started: Object.keys(ST.th).length };
+  }
+  const KIND = { first: 'インプット → アウトプット → まとめ', r3: '3日後の再チェック', r7: '1週間後の再チェック' };
+  function todayView() {
+    const pl = buildPlan(); const now = pl.now;
+    const head = `<header><h1>${esc(D.student)} の復習</h1><p class="sum">修得 <b>${pl.mastered}</b> テーマ　<span class="hint">学習中 ${pl.started - pl.mastered}${P.next ? '　次回：' + esc(P.next) : ''}</span></p></header>`;
+    const sched = pl.days.filter(d => d.date > now && d.tasks.length).map(d => `<li><b>${jdate(d.date)}</b>　約${d.tasks.reduce((v, x) => v + x.min, 0)}分<ul>${d.tasks.map(x => `<li>${esc(x.set.subject)}：${esc(x.th.title)}${exl(x)} <span class="hint">${KIND[x.kind]}</span></li>`).join('')}</ul></li>`).join('');
+    const d00 = pl.days[0]; const openLat = !(d00 && d00.date === now && d00.tasks.some(x => !x.future));
+    const lat = pl.later.length ? `<details${openLat ? ' open' : ''}><summary>時間ができたら（効果が高い順・${pl.later.length}）</summary><p class="hint">予定の分が終わって、まだ時間があるときに。上から順にやるのがおすすめです。</p><ul class="lat">${pl.later.map((x, i) => `<li><span><b>${esc(x.set.subject)}</b>：${esc(x.th.title)}${exl(x)} <span class="hint">約${x.min}分${x.th.gain != null ? '・見込み ＋' + x.th.gain + '点' : ''}</span></span><button class="sec sm" data-i="${i}">やる</button></li>`).join('')}</ul></details>` : '';
+    const tail = `${sched ? `<details><summary>これからの予定</summary><ul class="sch">${sched}</ul></details>` : ''}${lat}
+      <footer><button class="lnk" id="exp">記録をコピー（先生用）</button></footer>`;
+    const bind = () => { app.querySelectorAll('.lat button').forEach(b => b.onclick = () => runTask(pl.later[+b.dataset.i])); const e = $('#exp'); if (e) e.onclick = () => { try { navigator.clipboard.writeText(JSON.stringify(ST)).catch(() => {}); } catch (er) {} e.textContent = 'コピーしました'; }; };
+    if (now < P.start) { h(`${head}<div class="today"><p class="big">復習は ${jdate(P.start)} から始まります</p></div>${tail}`); return bind(); }
+    if (now > P.end) { h(`${head}<div class="today"><p class="big">この回の復習期間は終わりました</p><p>続きは次回の予定に組み直されます。</p></div>${tail}`); return bind(); }
+    const d0 = pl.days[0]; const todo = d0 && d0.date === now ? d0.tasks.filter(x => !x.future) : [];
+    const doneToday = ST.done.filter(x => x.date === now);
+    if (!todo.length) {
+      const nx = pl.days.find(d => d.date > now && d.tasks.length);
+      h(`${head}<div class="today"><p class="big">${doneToday.length ? '今日の分は終わり。おつかれさま' : '今日の予定はありません'}</p>
+        ${doneToday.length ? `<p>今日やった数：${doneToday.length}（約${doneToday.reduce((v, x) => v + x.min, 0)}分）</p>` : ''}
+        <p>${nx ? '次は ' + jdate(nx.date) + '（約' + nx.tasks.reduce((v, x) => v + x.min, 0) + '分）' : 'この回の予定はここまでです。'}</p></div>${tail}`);
+      return bind();
+    }
+    const t0 = todo[0]; const col = COLORS[t0.set.group] || '#455a64';
+    h(`${head}<div class="today" style="--c:${col}"><p class="kick">${jdate(now)}　今日の復習</p>
+      <p class="cnt">あと <b>${todo.length}</b> つ・約 <b>${todo.reduce((v, x) => v + x.min, 0)}</b> 分${doneToday.length ? '　<span class="hint">（終わった数 ' + doneToday.length + '）</span>' : ''}</p>
+      <div class="nextup"><span class="tag">${esc(t0.set.subject)}</span><b>${esc(t0.th.title)}</b>${exl(t0)}<span class="hint">${KIND[t0.kind]}・約${t0.min}分${t0.kind === 'first' && t0.th.gain != null ? '・見込み ＋' + t0.th.gain + '点' : ''}</span></div>
+      <button class="pri wide" id="go">${doneToday.length ? '続ける' : 'はじめる'}</button></div>${tail}`);
+    bind(); $('#go').onclick = () => runTask(t0);
+  }
+  function runTask(task) {
+    const { set, th, key } = task; const now = NOW();
+    const fin = () => { ST.done.push({ date: now, key, kind: task.kind, min: task.min }); };   // 保存は quiz の finish で行う
+    const back = () => todayView();
+    const label = set.subject + '　' + KIND[task.kind];
+    if (task.kind === 'first') return quiz(set, th, th.questions, { input: true, noLoop: true, label: set.subject + '　インプット → アウトプット',
+      done: () => quiz(set, th, mix(th), { kind: 'first', label: set.subject + '　まとめてアウトプット',
+        after: () => '3日後（' + jdate(addDay(now, 3)) + '）に再チェックが出ます。',
+        commit: () => { ST.th[key] = { stage: 'r3', d0: now, due: addDay(now, 3) }; fin(); }, done: back }) });
+    if (task.kind === 'r3') { const d0 = ST.th[key].d0; const due = addDay(d0, 7) > now ? addDay(d0, 7) : addDay(now, 1);
+      return quiz(set, th, mix(th), { kind: 'r3', label, after: () => '次は1週間後の再チェック（' + jdate(due) + '）です。',
+        commit: () => { ST.th[key] = { stage: 'r7', d0, due }; fin(); }, done: back }); }
+    return quiz(set, th, mix(th), { kind: 'r7', label,
+      after: ok => ok ? '修得！　このテーマは完了です。' : '1回目でまちがいがあったので、3日後にもう一度だけ確認します。',
+      commit: ok => { ST.th[key] = ok ? { stage: 'done', d0: ST.th[key].d0, due: null } : { stage: 'r7', d0: ST.th[key].d0, due: addDay(now, 3) }; fin(); }, done: back });
+  }
+
   function route() {
     const m = location.hash.match(/^#t\/([^/]+)\/([^/]+)$/);
+    if (P) return todayView();
     if (m) themePage(decodeURIComponent(m[1]), decodeURIComponent(m[2])); else home();
   }
   window.addEventListener('hashchange', route);
