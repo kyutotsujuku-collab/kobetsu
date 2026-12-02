@@ -231,10 +231,11 @@
     return v;
   }
   const mix = th => shuffle(th.questions).map(variant);
-  const tmin = th => th.min || Math.max(5, Math.round(3 * th.questions.length));       // 新しいテーマ：1問あたり約3分（インプット→アウトプット＋まとめ）
+  const tmin0 = th => th.min || Math.max(5, Math.round(3 * th.questions.length));
+  const tmin = (th, key) => tmin0(th);   // 冊子モードの冊子テーマ：冊子の時間＋その日のサイトの問題       // 新しいテーマ：1問あたり約3分（インプット→アウトプット＋まとめ）
   const rmin = th => Math.max(2, Math.round(1 * th.questions.length));                 // 再チェック：1問あたり約1分
   function allThemes() {
-    const a = []; D.sets.forEach((set, si) => set.themes.forEach((th, ti) => a.push({ set, th, key: set.id + '/' + th.id, prio: th.prio != null ? th.prio : null, eff: th.gain != null ? th.gain / tmin(th) : null, ord: si * 100 + ti })));
+    const a = []; D.sets.forEach((set, si) => set.themes.forEach((th, ti) => a.push({ set, th, key: set.id + '/' + th.id, prio: th.prio != null ? th.prio : null, eff: th.gain != null ? th.gain / tmin0(th) : null, ord: si * 100 + ti })));
     return a.sort((x, y) => (x.prio != null || y.prio != null) ? ((x.prio != null ? x.prio : 1e9) - (y.prio != null ? y.prio : 1e9)) || (x.ord - y.ord)
       : (x.eff != null || y.eff != null) ? ((y.eff != null ? y.eff : -1) - (x.eff != null ? x.eff : -1)) || (x.ord - y.ord) : x.ord - y.ord);
   }
@@ -254,11 +255,17 @@
     const spent = ST.done.filter(x => x.date === now).reduce((v, x) => v + x.min, 0);
     if (days.length && days[0].date === now) days[0].left = Math.max(0, days[0].left - spent);
     const all = allThemes(); let mastered = 0; const later = [];
-    const idxOf = due => { for (let i = 0; i < days.length; i++) if (days[i].date >= due && dayBudget(days[i].date) > 0) return i; return -1; };
+    const idxOf0 = due => { for (let i = 0; i < days.length; i++) if (days[i].date >= due && dayBudget(days[i].date) > 0) return i; return -1; };
+    const rvMin = d => d.tasks.filter(x => x.kind !== 'first').reduce((v, x) => v + x.min, 0);
+    const idxOf = (due, m) => { if (!P.review_max || m == null) return idxOf0(due);
+      for (let i = 0; i < days.length; i++) if (days[i].date >= due && dayBudget(days[i].date) > 0 && rvMin(days[i]) + m <= P.review_max) return i;
+      return idxOf0(due); };
+    const newMax = d => (P.new_first && P.new_first[d.date] != null) ? P.new_first[d.date] : (P.new_per_day || 99);
+    const newCnt = d => d.tasks.filter(x => x.kind === 'first').length;
     // 1) 再チェック（期日が来たら必ず入れる）
     all.forEach(x => {
       const s = ST.th[x.key]; if (!s) return; if (s.stage === 'done') { mastered++; return; }
-      const i = idxOf(s.due); if (i < 0) return;
+      const i = idxOf(s.due, rmin(x.th)); if (i < 0) return;
       const task = { kind: s.stage, min: rmin(x.th), set: x.set, th: x.th, key: x.key }; days[i].tasks.push(task); days[i].left -= task.min;
     });
     // 2) 新しいテーマ（効果の高い順に、空いている日へ。あわせて3日後・1週間後の再チェックの時間も取っておく）
@@ -271,13 +278,13 @@
       let placed = false;
       for (let i = 0; i < days.length; i++) {
         const d = days[i];
-        if (d.left >= tmin(x.th) || (d.left > 0 && d.tasks.length === 0 && d.left === dayBudget(d.date))) {
-          d.tasks.push({ kind: 'first', min: tmin(x.th), set: x.set, th: x.th, key: x.key }); d.left -= tmin(x.th);
-          [['r3', 3], ['r7', 7]].forEach(r => { const j = idxOf(addDay(d.date, r[1])); if (j >= 0) { days[j].tasks.push({ kind: r[0], min: rmin(x.th), set: x.set, th: x.th, key: x.key, future: true }); days[j].left -= rmin(x.th); } });
+        if (newCnt(d) < newMax(d) && (d.left >= tmin(x.th, x.key) || (d.left > 0 && d.tasks.length === 0 && d.left === dayBudget(d.date)))) {
+          d.tasks.push({ kind: 'first', min: tmin(x.th, x.key), set: x.set, th: x.th, key: x.key }); d.left -= tmin(x.th, x.key);
+          [['r3', 3], ['r7', 7]].forEach(r => { const j = idxOf(addDay(d.date, r[1]), rmin(x.th)); if (j >= 0) { days[j].tasks.push({ kind: r[0], min: rmin(x.th), set: x.set, th: x.th, key: x.key, future: true }); days[j].left -= rmin(x.th); } });
           placed = true; break;
         }
       }
-      if (!placed) later.push({ kind: 'first', min: tmin(x.th), set: x.set, th: x.th, key: x.key });
+      if (!placed) later.push({ kind: 'first', min: tmin(x.th, x.key), set: x.set, th: x.th, key: x.key });
     });
     rest.forEach(x => later.push({ kind: 'first', min: tmin(x.th), set: x.set, th: x.th, key: x.key }));
     const ORD = { r3: 0, r7: 0, first: 1 }; days.forEach(d => d.tasks.sort((a, b) => ORD[a.kind] - ORD[b.kind]));
@@ -309,36 +316,39 @@
     h(`${head}<div class="today" style="--c:${col}"><p class="kick">${jdate(now)}　今日の復習</p>
       <p class="cnt">あと <b>${todo.length}</b> つ・約 <b>${todo.reduce((v, x) => v + x.min, 0)}</b> 分${doneToday.length ? '　<span class="hint">（終わった数 ' + doneToday.length + '）</span>' : ''}</p>
       <div class="nextup"><span class="tag">${esc(t0.set.subject)}</span><b>${esc(t0.th.title)}</b>${exl(t0)}<span class="hint">${kindOf(t0)}・約${t0.min}分${t0.kind === 'first' && t0.th.gain != null ? '・見込み ＋' + t0.th.gain + '点' : ''}</span></div>
-      <button class="pri wide" id="go">${doneToday.length ? '続ける' : 'はじめる'}</button></div>${tail}`);
+      <button class="pri wide" id="go">${doneToday.length ? '続ける' : 'はじめる'}</button>
+      ${P.paper ? `<p class="hint" style="margin:14px 0 4px">今日の順番（上から）</p><ol class="tl" style="margin:0;padding-left:1.4em;font-size:.92rem;line-height:1.6">${todo.map(x => `<li>${x.kind === 'first' ? (P.pages && P.pages[x.key] ? '<b>冊子</b> ' + esc(String(P.pages[x.key])) + 'ページ' : '<b>サイト</b>') : '<b>サイト</b>の問題'}：${esc(x.set.subject)}「${esc(x.th.title)}」 <span class="hint">約${x.min}分</span></li>`).join('')}${(!todo.some(x => x.kind !== 'first') && !(P.new_first && P.new_first[now] != null)) ? '<li><b>サイト</b>：下の「時間ができたら」から1テーマ <span class="hint">約10〜15分（できれば）</span></li>' : ''}</ol>` : ''}</div>${tail}`);
     bind(); $('#go').onclick = () => runTask(t0);
   }
+  window.KOBETSU_PLAN = () => { const pl = buildPlan(); return pl.days.map(d => ({ date: d.date, tasks: d.tasks.map(x => ({ kind: x.kind, key: x.key, min: x.min, site: rmin(x.th), paper: tmin0(x.th), subject: x.set.subject, title: x.th.title })) })); };
   function runTask(task) {
     const { set, th, key } = task; const now = NOW();
     const fin = () => { ST.done.push({ date: now, key, kind: task.kind, min: task.min }); };   // 保存は quiz の finish で行う
     const back = () => todayView();
     const label = set.subject + '　' + KIND[task.kind];
     const pg = P.paper && P.pages ? P.pages[key] : null;
+    const goQ = () => quiz(set, th, th.questions.map(q => variant(Object.assign({}, q, { alt: null }))), { kind: 'first', label: set.subject + '　問題',   // 選択肢の並びだけ入れ替える
+
+      after: () => '3日後からあと（' + jdate(addDay(now, 3)) + '以降の、復習がある日）に確認の問題が出ます。',
+      commit: () => { ST.th[key] = { stage: 'r3', d0: now, due: addDay(now, 3) }; fin(); }, done: back });
     if (task.kind === 'first' && pg && !task.onSite) {
       const col = COLORS[set.group] || '#455a64';
       h(`<header><h1>${esc(D.student)} の復習</h1></header><div class="today" style="--c:${col}"><p class="kick">${esc(set.subject)}　冊子でやるテーマ</p>
         <div class="nextup"><b>${esc(th.title)}</b><span class="hint">冊子「復習教材」${esc(String(pg))}ページ・約${task.min}分</span></div>
-        <p>このテーマは<b>冊子で</b>やります。冊子の${esc(String(pg))}ページを開いて、最後の問題まで解き、右側の解答・解説で答え合わせをしてください。</p>
-        <p class="hint">終わったら下のボタンを押すと、3日後と1週間後に、このサイトで確認の問題が出ます。</p>
+        <p>このテーマは<b>冊子で</b>やります。冊子の${esc(String(pg))}ページを、最後の問題まで解いて、右側の解答・解説で答え合わせをしてください。</p>
+        <p class="hint">終わったら下のボタンを押します（記録だけ）。数日後と1週間後に、このサイトで同じ考え方の問題が出ます。</p>
         <button class="pri wide" id="pdone">冊子で終わった</button>
         <p style="margin-top:14px"><button class="lnk" id="pback">まだ終わっていない（もどる）</button>　<button class="lnk" id="psite">冊子が手元にない（サイトでやる）</button></p></div>`);
       $('#pdone').onclick = () => { ST.th[key] = { stage: 'r3', d0: now, due: addDay(now, 3) }; fin();
         const ses = { set: set.id, theme: th.id, date: now, kind: 'paper', results: {} }; ST.sessions = ST.sessions || []; ST.sessions.push(ses); save(ST); report(ses, set, th);
-        h(`<header><h1>${esc(D.student)} の復習</h1></header><div class="today"><p class="big">記録しました</p><p>3日後からあと（${jdate(addDay(now, 3))}以降の、復習がある日）に、このサイトで確認の問題が出ます。</p><button class="pri wide" id="pnext">もどる</button></div>`); $('#pnext').onclick = back; };
+        h(`<header><h1>${esc(D.student)} の復習</h1></header><div class="today"><p class="big">記録しました</p><p>${jdate(addDay(now, 3))}からあとの復習がある日に、このサイトで問題が出ます。</p><button class="pri wide" id="pnext">もどる</button></div>`); $('#pnext').onclick = back; };
       $('#pback').onclick = back; $('#psite').onclick = () => runTask(Object.assign({}, task, { onSite: true }));
       return;
     }
     // 冊子モードで、冊子にないテーマ（「時間ができたら」）や冊子が手元にないとき：問題のみ。まちがえた問題だけ要点を読んで解き直す
     if (task.kind === 'first' && P.paper) {
       const col = COLORS[set.group] || '#455a64';
-      const go = () => quiz(set, th, th.questions, { kind: 'first', label: set.subject + '　問題',
-        after: () => '3日後からあと（' + jdate(addDay(now, 3)) + '以降の、復習がある日）に確認の問題が出ます。',
-        commit: () => { ST.th[key] = { stage: 'r3', d0: now, due: addDay(now, 3) }; fin(); }, done: back });
-      if (task.onSite) return go();
+      const go = goQ; if (task.onSite) return go();
       h(`<header><h1>${esc(D.student)} の復習</h1></header><div class="today" style="--c:${col}"><p class="kick">${esc(set.subject)}　時間ができたらやるテーマ</p>
         <div class="nextup"><b>${esc(th.title)}</b><span class="hint">${th.questions.length}問・約${Math.max(5, Math.round(1.5 * th.questions.length))}分${th.gain != null ? '・見込み ＋' + th.gain + '点' : ''}</span></div>
         <p>このテーマは冊子に刷っていません。サイトで<b>いきなり問題を解きます</b>。</p>
