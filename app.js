@@ -249,7 +249,18 @@
   const exl = x => curExams()[x.set.exam] ? '' : ` <span class="hint">（${esc(x.set.exam)}）</span>`;
   ST.done = ST.done || [];     // [{date, key, kind, min}]  その日に終えた作業（目安の分）
   ST.th = ST.th || {};         // { key: {stage:'r3'|'r7'|'done', d0, due} }
+  // P.assume（{"日付": ["setId/themeId", …]}）：その日の冊子テーマは、ボタンを押していなくても、日付が過ぎたら「やった」ものとして進める
+  // P.assume が無くても、冊子モードで new_first（最初の冊子だけの日）があれば、P.now の先頭から順にその日の分として自動で決める
+  if (P && !P.assume && P.paper && P.new_first) { const nk0 = nowKeys(); let i0 = 0; P.assume = {};
+    Object.keys(P.new_first).sort().forEach(d => { P.assume[d] = nk0.slice(i0, i0 + P.new_first[d]); i0 += P.new_first[d]; }); }
+  function assumeDone() {
+    if (!P || !P.assume) return; const now = NOW(); let ch = false;
+    Object.keys(P.assume).forEach(d => { if (d < now) (P.assume[d] || []).forEach(k => { if (!ST.th[k]) { ST.th[k] = { stage: 'r3', d0: d, due: addDay(d, 3), auto: true }; ch = true; } }); });
+    if (ch) save(ST);
+  }
+  const isAssumed = key => !!(P && P.assume && Object.keys(P.assume).some(d => (P.assume[d] || []).indexOf(key) >= 0));
   function buildPlan() {
+    assumeDone();
     const now = NOW(); const first = now > P.start ? now : P.start;
     const days = []; for (let s = first; s <= P.end; s = addDay(s, 1)) days.push({ date: s, left: dayBudget(s), tasks: [] });
     const spent = ST.done.filter(x => x.date === now).reduce((v, x) => v + x.min, 0);
@@ -336,7 +347,7 @@
       h(`<header><h1>${esc(D.student)} の復習</h1></header><div class="today" style="--c:${col}"><p class="kick">${esc(set.subject)}　冊子でやるテーマ</p>
         <div class="nextup"><b>${esc(th.title)}</b><span class="hint">冊子「復習教材」${esc(String(pg))}ページ・約${task.min}分</span></div>
         <p>このテーマは<b>冊子で</b>やります。冊子の${esc(String(pg))}ページを、最後の問題まで解いて、右側の解答・解説で答え合わせをしてください。</p>
-        <p class="hint">終わったら下のボタンを押します（記録だけ）。数日後と1週間後に、このサイトで同じ考え方の問題が出ます。</p>
+        <p class="hint">終わったら下のボタンを押します（記録だけ）。数日後と1週間後に、このサイトで同じ考え方の問題が出ます。${isAssumed(key) ? '<br>このテーマは、ボタンを押し忘れても予定どおりに進みます。' : ''}</p>
         <button class="pri wide" id="pdone">冊子で終わった</button>
         <p style="margin-top:14px"><button class="lnk" id="pback">まだ終わっていない（もどる）</button>　<button class="lnk" id="psite">冊子が手元にない（サイトでやる）</button></p></div>`);
       $('#pdone').onclick = () => { ST.th[key] = { stage: 'r3', d0: now, due: addDay(now, 3) }; fin();
