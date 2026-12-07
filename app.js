@@ -111,7 +111,7 @@
     opt = opt || {};
     const col = COLORS[set.group] || '#455a64';
     const results = {}; const first = {}; let i = 0; let round = 1; let shown = false;
-    let order = qs.slice();
+    let order = qs.slice(); tOn();
     const inputOf = q => q.input ? (Array.isArray(q.input) ? q.input : [q.input]) : null;
     function showInput(q) {
       h(`<header style="--c:${col}"><p class="kick">${esc(opt.label || '')}${round > 1 ? '　やり直し' : ''}</p><p class="sub">${esc(th.title)}　${i + 1} / ${order.length}</p></header>
@@ -177,7 +177,7 @@
         qs.forEach(q => { if (first[q.id] !== undefined) ses.results[q.id] = first[q.id]; });
         const n1 = qs.filter(q => first[q.id]).length; const perfect = n1 === qs.length;
         // 記録と段階の更新はここで確定させる（「次へ」を押さずに閉じても進み具合が残るように）→ 直後に送信
-        ST.sessions.push(ses); if (opt.commit) { try { opt.commit(perfect); } catch (e) {} } save(ST); report(ses, set, th);
+        tOff(); ST.sessions.push(ses); if (opt.commit) { try { opt.commit(perfect); } catch (e) {} } save(ST); report(ses, set, th);
         h(`<header style="--c:${col}"><p class="kick">${esc(opt.label || '')}</p><h1>${perfect ? '全問正解' : '1回目 ' + n1 + ' / ' + qs.length + ' → 最後は全部できた'}</h1><p class="sub">${esc(th.title)}</p></header>
           <ul class="list">${qs.map(q => `<li class="${first[q.id] ? 'ok' : 'ng'}"><b>${first[q.id] ? '○' : '×→○'}</b> ${esc(q.q)}</li>`).join('')}</ul>
           <p class="done">${esc(opt.after ? opt.after(perfect) : '')}</p>
@@ -188,7 +188,7 @@
       // 「前回×だけ」のときは、解かなかった問題は前回の結果を引き継ぐ
       const prev = ST.sessions.filter(x => x.set === set.id && x.theme === th.id).pop();
       th.questions.forEach(q => { if (results[q.id] !== undefined) session.results[q.id] = results[q.id]; else if (prev && prev.results[q.id] !== undefined) session.results[q.id] = prev.results[q.id]; });
-      ST.sessions.push(session); save(ST); report(session, set, th);
+      tOff(); ST.sessions.push(session); save(ST); report(session, set, th);
       const s = themeStatus(set, th);
       const n = order.filter(q => results[q.id]).length;
       h(`<header style="--c:${col}"><h1>${n} / ${order.length} 正解</h1><p class="sub">${esc(th.title)}　<span class="badge lv${s.level}">${esc(s.label)}</span></p></header>
@@ -233,7 +233,15 @@
   const mix = th => shuffle(th.questions).map(variant);
   const tmin0 = th => th.min || Math.max(5, Math.round(3 * th.questions.length));
   const tmin = (th, key) => tmin0(th);   // 冊子モードの冊子テーマ：冊子の時間＋その日のサイトの問題       // 新しいテーマ：1問あたり約3分（インプット→アウトプット＋まとめ）
-  const rmin = th => Math.max(2, Math.round(1 * th.questions.length));                 // 再チェック：1問あたり約1分
+  const rmin0 = th => Math.max(2, Math.round(1 * th.questions.length));                // 再チェックの見込み（補正前）：1問あたり約1分
+  // 実測からの補正：サイトの再チェック（3日後・1週間後）で実際にかかった時間 ÷ 見込み。直近6回の中央値。3回たまるまでは補正しない。0.6〜2.0倍の範囲に収める。
+  // 冊子でやる時間は測れないので補正しない（再チェックの見込みだけが変わる）。
+  function speed() {
+    const a = (ST.done || []).filter(x => (x.kind === 'r3' || x.kind === 'r7') && x.sec > 0 && x.base > 0).slice(-6).map(x => x.sec / 60 / x.base).sort((p, q) => p - q);
+    if (a.length < 3) return 1; const m = a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2;
+    return Math.round(Math.max(0.6, Math.min(2.0, m)) * 10) / 10;
+  }
+  const rmin = th => Math.max(2, Math.round(rmin0(th) * speed()));                      // 再チェック：見込み × その生徒の実測の比
   function allThemes() {
     const a = []; D.sets.forEach((set, si) => set.themes.forEach((th, ti) => a.push({ set, th, key: set.id + '/' + th.id, prio: th.prio != null ? th.prio : null, eff: th.gain != null ? th.gain / tmin0(th) : null, ord: si * 100 + ti })));
     return a.sort((x, y) => (x.prio != null || y.prio != null) ? ((x.prio != null ? x.prio : 1e9) - (y.prio != null ? y.prio : 1e9)) || (x.ord - y.ord)
@@ -247,6 +255,24 @@
     if (nk.length) nk.forEach(k => { const st = D.sets.find(s => s.id === k.split('/')[0]); if (st) ex[st.exam] = 1; });
     else if (D.sets.length) ex[D.sets[D.sets.length - 1].exam] = 1; return ex; };
   const exl = x => curExams()[x.set.exam] ? '' : ` <span class="hint">（${esc(x.set.exam)}）</span>`;
+  ST.used = ST.used || {};     // {日付: 秒}  その日に実際に使った時間（サイトの問題は実測、冊子は目安の分）
+  ST.ask = ST.ask || {};       // {日付: {stop|over|end: true}}  その日に「どうするか」を聞いた結果
+  // 実測：問題を解いている間だけ数える。操作と操作の間が3分を超えたら、3分までしか数えない（放置した時間を入れない）
+  const CLOCK = window.KOBETSU_CLOCK || (() => Date.now());
+  const TM = { on: false, last: 0, task: 0, saved: 0 };
+  function tk() { if (!TM.on) return; const t = CLOCK(); const dt = Math.max(0, Math.min(t - TM.last, 180000)) / 1000; TM.last = t; TM.task += dt;
+    const d = today(); ST.used[d] = (ST.used[d] || 0) + dt; if (t - TM.saved > 20000) { TM.saved = t; save(ST); } }
+  const tOn = () => { TM.on = true; TM.last = CLOCK(); };
+  const tOff = () => { tk(); TM.on = false; };
+  document.addEventListener('click', tk, true);
+  // 受験票に書いた時間（分）。予定を組むときの枠（dayBudget）はこれに P.factor を掛けたもの
+  const declMin = s => { if (inList(P.off, s)) return 0; const wd = toDate(s).getDay(); return (wd === 0 || wd === 6 || inList(P.noschool, s)) ? P.holiday_min : P.weekday_min; };
+  const usedMin = s => Math.round((ST.used[s] || 0) / 60);
+  const askOf = s => ST.ask[s] || {};
+  const setAsk = (s, k) => { ST.ask[s] = Object.assign({}, ST.ask[s], { [k]: true }); save(ST); };
+  window.KOBETSU_SPEED = () => speed();   // 確認用
+  window.KOBETSU_SCALE = k => { ST.done.forEach(x => { if (x.base > 0) x.sec = Math.round(x.base * 60 * k); }); save(ST); route(); };   // 確認用：再チェックの実測を見込みの k 倍に置き換える
+  window.KOBETSU_ADDMIN = m => { const d = today(); ST.used[d] = Math.max(0, (ST.used[d] || 0) + m * 60); save(ST); route(); };   // 確認用
   ST.done = ST.done || [];     // [{date, key, kind, min}]  その日に終えた作業（目安の分）
   ST.th = ST.th || {};         // { key: {stage:'r3'|'r7'|'done', d0, due} }
   // P.assume（{"日付": ["setId/themeId", …]}）：その日の冊子テーマは、ボタンを押していなくても、日付が過ぎたら「やった」ものとして進める
@@ -265,11 +291,13 @@
     const days = []; for (let s = first; s <= P.end; s = addDay(s, 1)) days.push({ date: s, left: dayBudget(s), tasks: [] });
     const spent = ST.done.filter(x => x.date === now).reduce((v, x) => v + x.min, 0);
     if (days.length && days[0].date === now) days[0].left = Math.max(0, days[0].left - spent);
+    const closed = d => d.date === now && !!askOf(now).stop;   // 「今日はここまで」を選んだ日：残りは明日以降へ
+    if (days.length && closed(days[0])) days[0].left = 0;
     const all = allThemes(); let mastered = 0; const later = [];
-    const idxOf0 = due => { for (let i = 0; i < days.length; i++) if (days[i].date >= due && dayBudget(days[i].date) > 0) return i; return -1; };
+    const idxOf0 = due => { for (let i = 0; i < days.length; i++) if (days[i].date >= due && dayBudget(days[i].date) > 0 && !closed(days[i])) return i; return -1; };
     const rvMin = d => d.tasks.filter(x => x.kind !== 'first').reduce((v, x) => v + x.min, 0);
     const idxOf = (due, m) => { if (!P.review_max || m == null) return idxOf0(due);
-      for (let i = 0; i < days.length; i++) if (days[i].date >= due && dayBudget(days[i].date) > 0 && rvMin(days[i]) + m <= P.review_max) return i;
+      for (let i = 0; i < days.length; i++) if (days[i].date >= due && dayBudget(days[i].date) > 0 && !closed(days[i]) && rvMin(days[i]) + m <= P.review_max) return i;
       return idxOf0(due); };
     const newMax = d => (P.new_first && P.new_first[d.date] != null) ? P.new_first[d.date] : (P.new_per_day || 99);
     const newCnt = d => d.tasks.filter(x => x.kind === 'first').length;
@@ -289,7 +317,7 @@
       let placed = false;
       for (let i = 0; i < days.length; i++) {
         const d = days[i];
-        if (newCnt(d) < newMax(d) && (d.left >= tmin(x.th, x.key) || (d.left > 0 && d.tasks.length === 0 && d.left === dayBudget(d.date)))) {
+        if (!closed(d) && newCnt(d) < newMax(d) && (d.left >= tmin(x.th, x.key) || (d.left > 0 && d.tasks.length === 0 && d.left === dayBudget(d.date)))) {
           d.tasks.push({ kind: 'first', min: tmin(x.th, x.key), set: x.set, th: x.th, key: x.key }); d.left -= tmin(x.th, x.key);
           [['r3', 3], ['r7', 7]].forEach(r => { const j = idxOf(addDay(d.date, r[1]), rmin(x.th)); if (j >= 0) { days[j].tasks.push({ kind: r[0], min: rmin(x.th), set: x.set, th: x.th, key: x.key, future: true }); days[j].left -= rmin(x.th); } });
           placed = true; break;
@@ -316,10 +344,32 @@
     if (now > P.end) { h(`${head}<div class="today"><p class="big">この回の復習期間は終わりました</p><p>続きは次回の予定に組み直されます。</p></div>${tail}`); return bind(); }
     const d0 = pl.days[0]; const todo = d0 && d0.date === now ? d0.tasks.filter(x => !x.future) : [];
     const doneToday = ST.done.filter(x => x.date === now);
+    const decl = declMin(now), um = usedMin(now), A = askOf(now);
+    // (ア) 今日の分が終わっていないのに、使った時間が受験票の時間に達した → 続けるか、ここまでにするかを聞く（1日1回）
+    if (todo.length && decl > 0 && um >= decl && !A.over && !A.stop) {
+      h(`${head}<div class="today"><p class="kick">${jdate(now)}</p><p class="big">予定の時間になりました</p>
+        <p>今日使った時間は約 <b>${um}</b> 分で、受験票に書いた時間（${decl}分）に達しました。今日の分は、あと <b>${todo.length}</b> つ（約${todo.reduce((v, x) => v + x.min, 0)}分）残っています。</p>
+        <button class="pri wide" id="astop">今日はここまでにする</button>
+        <p class="hint" style="margin:6px 0 14px">残りは、明日からの予定に自動で入れ直します。</p>
+        <button class="sec wide" id="aover">まだ続ける</button></div>${tail}`);
+      bind(); $('#astop').onclick = () => { setAsk(now, 'stop'); todayView(); }; $('#aover').onclick = () => { setAsk(now, 'over'); todayView(); }; return;
+    }
+    // (イ) 今日の分を、受験票の時間より早く終えた → もう1テーマやるかを聞く（最初の冊子だけの日は聞かない）
+    const more = (() => { for (const d of pl.days) { if (d.date <= now) continue; const t = d.tasks.find(x => x.kind === 'first' && !x.future); if (t) return t; } return pl.later[0] || null; })();
+    if (!todo.length && doneToday.length && decl > 0 && um < decl && !A.end && !A.stop && more && !(P.new_first && P.new_first[now] != null)) {
+      const mm = (P.paper && !(P.pages && P.pages[more.key])) ? Math.max(5, Math.round(1.5 * more.th.questions.length)) : more.min;
+      h(`${head}<div class="today"><p class="kick">${jdate(now)}</p><p class="big">今日の分は終わり。おつかれさま</p>
+        <p>今日使った時間は約 <b>${um}</b> 分で、受験票に書いた時間（${decl}分）まで、あと約 <b>${decl - um}</b> 分あります。</p>
+        <p>まだできるなら、次のテーマを先に進められます。</p>
+        <div class="nextup"><span class="tag">${esc(more.set.subject)}</span><b>${esc(more.th.title)}</b>${exl(more)}<span class="hint">${kindOf(more)}・約${mm}分</span></div>
+        <button class="pri wide" id="amore">まだできる（これをやる）</button>
+        <p style="margin-top:10px"><button class="sec wide" id="aend">今日はここまで</button></p></div>${tail}`);
+      bind(); $('#amore').onclick = () => runTask(more); $('#aend').onclick = () => { setAsk(now, 'end'); todayView(); }; return;
+    }
     if (!todo.length) {
       const nx = pl.days.find(d => d.date > now && d.tasks.length);
-      h(`${head}<div class="today"><p class="big">${doneToday.length ? '今日の分は終わり。おつかれさま' : '今日の予定はありません'}</p>
-        ${doneToday.length ? `<p>今日やった数：${doneToday.length}（約${doneToday.reduce((v, x) => v + x.min, 0)}分）</p>` : ''}
+      h(`${head}<div class="today"><p class="big">${A.stop ? '今日はここまで。おつかれさま' : doneToday.length ? '今日の分は終わり。おつかれさま' : '今日の予定はありません'}</p>${A.stop ? '<p>残りは、明日からの予定に入れ直しました。</p>' : ''}
+        ${doneToday.length ? `<p>今日やった数：${doneToday.length}（${um > 0 ? '使った時間 約' + um : '約' + doneToday.reduce((v, x) => v + x.min, 0)}分）</p>` : ''}
         <p>${nx ? '次は ' + jdate(nx.date) + '（約' + nx.tasks.reduce((v, x) => v + x.min, 0) + '分）' : 'この回の予定はここまでです。'}</p></div>${tail}`);
       return bind();
     }
@@ -334,7 +384,8 @@
   window.KOBETSU_PLAN = () => { const pl = buildPlan(); return pl.days.map(d => ({ date: d.date, tasks: d.tasks.map(x => ({ kind: x.kind, key: x.key, min: x.min, site: rmin(x.th), paper: tmin0(x.th), subject: x.set.subject, title: x.th.title })) })); };
   function runTask(task) {
     const { set, th, key } = task; const now = NOW();
-    const fin = () => { ST.done.push({ date: now, key, kind: task.kind, min: task.min }); };   // 保存は quiz の finish で行う
+    TM.task = 0;
+    const fin = () => { ST.done.push({ date: now, key, kind: task.kind, min: task.min, sec: Math.round(TM.task), base: (task.kind === 'r3' || task.kind === 'r7') ? rmin0(th) : 0 }); };   // 保存は quiz の finish で行う
     const back = () => todayView();
     const label = set.subject + '　' + KIND[task.kind];
     const pg = P.paper && P.pages ? P.pages[key] : null;
@@ -350,7 +401,7 @@
         <p class="hint">終わったら下のボタンを押します（記録だけ）。数日後と1週間後に、このサイトで同じ考え方の問題が出ます。${isAssumed(key) ? '<br>このテーマは、ボタンを押し忘れても予定どおりに進みます。' : ''}</p>
         <button class="pri wide" id="pdone">冊子で終わった</button>
         <p style="margin-top:14px"><button class="lnk" id="pback">まだ終わっていない（もどる）</button>　<button class="lnk" id="psite">冊子が手元にない（サイトでやる）</button></p></div>`);
-      $('#pdone').onclick = () => { ST.th[key] = { stage: 'r3', d0: now, due: addDay(now, 3) }; fin();
+      $('#pdone').onclick = () => { ST.th[key] = { stage: 'r3', d0: now, due: addDay(now, 3) }; TM.task = task.min * 60; ST.used[now] = (ST.used[now] || 0) + task.min * 60; fin();
         const ses = { set: set.id, theme: th.id, date: now, kind: 'paper', results: {} }; ST.sessions = ST.sessions || []; ST.sessions.push(ses); save(ST); report(ses, set, th);
         h(`<header><h1>${esc(D.student)} の復習</h1></header><div class="today"><p class="big">記録しました</p><p>${jdate(addDay(now, 3))}からあとの復習がある日に、このサイトで問題が出ます。</p><button class="pri wide" id="pnext">もどる</button></div>`); $('#pnext').onclick = back; };
       $('#pback').onclick = back; $('#psite').onclick = () => runTask(Object.assign({}, task, { onSite: true }));
