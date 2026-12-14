@@ -300,7 +300,9 @@
       for (let i = 0; i < days.length; i++) if (days[i].date >= due && dayBudget(days[i].date) > 0 && !closed(days[i]) && rvMin(days[i]) + m <= P.review_max) return i;
       return idxOf0(due); };
     const newMax = d => (P.new_first && P.new_first[d.date] != null) ? P.new_first[d.date] : (P.new_per_day || 99);
-    const newCnt = d => d.tasks.filter(x => x.kind === 'first').length;
+    // 今日すでに「終わった」にした冊子テーマも、今日の数に入れる（入れないと、終わらせるたびに明日以降のテーマが今日にくり上がる。2026-12-14 修正）
+    const nk0 = nowKeys(); const doneNew = Object.keys(ST.th).filter(k => ST.th[k] && ST.th[k].d0 === now && !ST.th[k].auto && nk0.indexOf(k) >= 0).length;
+    const newCnt = d => d.tasks.filter(x => x.kind === 'first').length + ((d.date === now && P.new_first && P.new_first[d.date] != null) ? doneNew : 0);
     // 1) 再チェック（期日が来たら必ず入れる）
     all.forEach(x => {
       const s = ST.th[x.key]; if (!s) return; if (s.stage === 'done') { mastered++; return; }
@@ -313,6 +315,21 @@
     const fresh = all.filter(x => !ST.th[x.key]);
     const nk = nowKeys(); let queue = fresh, rest = [];
     if (nk.length) { queue = nk.map(k => fresh.find(x => x.key === k)).filter(Boolean); rest = fresh.filter(x => nk.indexOf(x.key) < 0); }
+    // 冊子の日が紙で決まっている回（P.paper＋P.new_first）：テーマごとの日は紙の予定のまま動かさない。
+    // 今日に出すのは「紙で今日の分」と「紙で昨日までの分なのにまだ終わっていないもの」だけ。明日以降の分は今日に出さない（2026-12-14）
+    const fixedDay = {};
+    if (P.paper && P.new_first && nk.length) { let i0 = 0; Object.keys(P.new_first).sort().forEach(d => { nk.slice(i0, i0 + P.new_first[d]).forEach(k => { fixedDay[k] = d; }); i0 += P.new_first[d]; }); }
+    const useFixed = Object.keys(fixedDay).length > 0;
+    if (useFixed) {
+      queue.forEach(x => {
+        const d0 = fixedDay[x.key]; let i = -1;
+        if (d0) { const tgt = d0 < now ? now : d0; i = days.findIndex(d => d.date === tgt); if (i >= 0 && closed(days[i])) i = (i + 1 < days.length) ? i + 1 : -1; }
+        if (i < 0) { later.push({ kind: 'first', min: tmin(x.th, x.key), set: x.set, th: x.th, key: x.key }); return; }
+        const d = days[i]; d.tasks.push({ kind: 'first', min: tmin(x.th, x.key), set: x.set, th: x.th, key: x.key, late: d0 < d.date }); d.left -= tmin(x.th, x.key);
+        [['r3', 3], ['r7', 7]].forEach(r => { const j = idxOf(addDay(d.date, r[1]), rmin(x.th)); if (j >= 0) { days[j].tasks.push({ kind: r[0], min: rmin(x.th), set: x.set, th: x.th, key: x.key, future: true }); days[j].left -= rmin(x.th); } });
+      });
+      queue = [];
+    }
     queue.forEach(x => {
       let placed = false;
       for (let i = 0; i < days.length; i++) {
