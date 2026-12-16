@@ -266,7 +266,7 @@
   const tOff = () => { tk(); TM.on = false; };
   document.addEventListener('click', tk, true);
   // 開きっぱなしのタブで古い部品が動き続けないように：日付が変わってから画面に戻ったら、読み込み直す（問題を解いている最中はしない。2026-12-16）
-  const VER = '12/16'; const LOAD_DAY = today();
+  const VER = '12/16b'; const LOAD_DAY = today();
   const fresh = () => { if (document.visibilityState === 'visible' && today() !== LOAD_DAY && !TM.on) location.reload(); };
   document.addEventListener('visibilitychange', fresh); window.addEventListener('pageshow', e => { if (e.persisted) fresh(); });
   // 受験票に書いた時間（分）。予定を組むときの枠（dayBudget）はこれに P.factor を掛けたもの
@@ -376,12 +376,15 @@
       bind(); $('#astop').onclick = () => { setAsk(now, 'stop'); todayView(); }; $('#aover').onclick = () => { setAsk(now, 'over'); todayView(); }; return;
     }
     // (イ) 今日の分を、受験票の時間より早く終えた → もう1テーマやるかを聞く（最初の冊子だけの日は聞かない）
-    const more = (() => { for (const d of pl.days) { if (d.date <= now) continue; const t = d.tasks.find(x => x.kind === 'first' && !x.future); if (t) return t; } return pl.later[0] || null; })();
-    if (!todo.length && doneToday.length && decl > 0 && um < decl && !A.end && !A.stop && more && !(P.new_first && P.new_first[now] != null)) {
+    // 冊子の日が紙で決まっている回：先に進めるのは「時間ができたら」の先頭（効果が高い順）だけ。明日以降の冊子テーマは出さない（2026-12-16）
+    const pinned = !!(P.paper && P.new_first && P.new_first[now] != null);
+    const firstOnly = !!(P.assume && P.assume[now]);   // 初回の「冊子だけの日」は聞かない
+    const more = pinned ? (pl.later[0] || null) : (() => { for (const d of pl.days) { if (d.date <= now) continue; const t = d.tasks.find(x => x.kind === 'first' && !x.future); if (t) return t; } return pl.later[0] || null; })();
+    if (!todo.length && doneToday.length && decl > 0 && um < decl && !A.end && !A.stop && more && !firstOnly) {
       const mm = (P.paper && !(P.pages && P.pages[more.key])) ? Math.max(5, Math.round(1.5 * more.th.questions.length)) : more.min;
       h(`${head}<div class="today"><p class="kick">${jdate(now)}</p><p class="big">今日の分は終わり。おつかれさま</p>
         <p>今日使った時間は約 <b>${um}</b> 分で、受験票に書いた時間（${decl}分）まで、あと約 <b>${decl - um}</b> 分あります。</p>
-        <p>まだできるなら、次のテーマを先に進められます。</p>
+        <p>${pinned ? 'まだできるなら、「時間ができたら」のテーマ（効果が高い順）を1つ進められます。' : 'まだできるなら、次のテーマを先に進められます。'}</p>
         <div class="nextup"><span class="tag">${esc(more.set.subject)}</span><b>${esc(more.th.title)}</b>${exl(more)}<span class="hint">${kindOf(more)}・約${mm}分</span></div>
         <button class="pri wide" id="amore">まだできる（これをやる）</button>
         <p style="margin-top:10px"><button class="sec wide" id="aend">今日はここまで</button></p></div>${tail}`);
@@ -399,7 +402,7 @@
       <p class="cnt">あと <b>${todo.length}</b> つ・約 <b>${todo.reduce((v, x) => v + x.min, 0)}</b> 分${doneToday.length ? '　<span class="hint">（終わった数 ' + doneToday.length + '）</span>' : ''}</p>
       <div class="nextup"><span class="tag">${esc(t0.set.subject)}</span><b>${esc(t0.th.title)}</b>${exl(t0)}<span class="hint">${kindOf(t0)}・約${t0.min}分${t0.kind === 'first' && t0.th.gain != null ? '・見込み ＋' + t0.th.gain + '点' : ''}</span></div>
       <button class="pri wide" id="go">${doneToday.length ? '続ける' : 'はじめる'}</button>
-      ${P.paper ? `<p class="hint" style="margin:14px 0 4px">今日の順番（上から）</p><ol class="tl" style="margin:0;padding-left:1.4em;font-size:.92rem;line-height:1.6">${todo.map(x => `<li>${x.kind === 'first' ? (P.pages && P.pages[x.key] ? '<b>冊子</b> ' + esc(String(P.pages[x.key])) + 'ページ' : '<b>サイト</b>') : '<b>サイト</b>の問題'}：${esc(x.set.subject)}「${esc(x.th.title)}」 <span class="hint">約${x.min}分</span></li>`).join('')}${(!todo.some(x => x.kind !== 'first') && !(P.new_first && P.new_first[now] != null)) ? '<li><b>サイト</b>：下の「時間ができたら」から1テーマ <span class="hint">約10〜15分（できれば）</span></li>' : ''}</ol>` : ''}</div>${tail}`);
+      ${P.paper ? `<p class="hint" style="margin:14px 0 4px">今日の順番（上から）</p><ol class="tl" style="margin:0;padding-left:1.4em;font-size:.92rem;line-height:1.6">${todo.map(x => `<li>${x.kind === 'first' ? (P.pages && P.pages[x.key] ? '<b>冊子</b> ' + esc(String(P.pages[x.key])) + 'ページ' : '<b>サイト</b>') : '<b>サイト</b>の問題'}：${esc(x.set.subject)}「${esc(x.th.title)}」 <span class="hint">約${x.min}分</span></li>`).join('')}${(!todo.some(x => x.kind !== 'first') && !(P.assume && P.assume[now])) ? '<li><b>サイト</b>：下の「時間ができたら」から1テーマ <span class="hint">約10〜15分（できれば）</span></li>' : ''}</ol>` : ''}</div>${tail}`);
     bind(); $('#go').onclick = () => runTask(t0);
   }
   window.KOBETSU_PLAN = () => { const pl = buildPlan(); return pl.days.map(d => ({ date: d.date, tasks: d.tasks.map(x => ({ kind: x.kind, key: x.key, min: x.min, site: rmin(x.th), paper: tmin0(x.th), subject: x.set.subject, title: x.th.title })) })); };
