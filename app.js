@@ -265,6 +265,10 @@
   const tOn = () => { TM.on = true; TM.last = CLOCK(); };
   const tOff = () => { tk(); TM.on = false; };
   document.addEventListener('click', tk, true);
+  // 開きっぱなしのタブで古い部品が動き続けないように：日付が変わってから画面に戻ったら、読み込み直す（問題を解いている最中はしない。2026-12-16）
+  const VER = '12/16'; const LOAD_DAY = today();
+  const fresh = () => { if (document.visibilityState === 'visible' && today() !== LOAD_DAY && !TM.on) location.reload(); };
+  document.addEventListener('visibilitychange', fresh); window.addEventListener('pageshow', e => { if (e.persisted) fresh(); });
   // 受験票に書いた時間（分）。予定を組むときの枠（dayBudget）はこれに P.factor を掛けたもの
   const declMin = s => { if (inList(P.off, s)) return 0; const wd = toDate(s).getDay(); return (wd === 0 || wd === 6 || inList(P.noschool, s)) ? P.holiday_min : P.weekday_min; };
   const usedMin = s => Math.round((ST.used[s] || 0) / 60);
@@ -355,7 +359,7 @@
     const d00 = pl.days[0]; const openLat = !(d00 && d00.date === now && d00.tasks.some(x => !x.future));
     const lat = pl.later.length ? `<details${openLat ? ' open' : ''}><summary>時間ができたら（効果が高い順・${pl.later.length}）</summary><p class="hint">予定の分が終わって、まだ時間があるときに。上から順にやるのがおすすめです。${P.paper ? '冊子には刷っていないテーマなので、サイトでいきなり問題を解きます（まちがえた問題にだけ要点と解説が出ます）。' : ''}</p><ul class="lat">${pl.later.map((x, i) => `<li><span><b>${esc(x.set.subject)}</b>：${esc(x.th.title)}${exl(x)} <span class="hint">約${P.paper ? Math.max(5, Math.round(1.5 * x.th.questions.length)) : x.min}分${x.th.gain != null ? '・見込み ＋' + x.th.gain + '点' : ''}</span></span><button class="sec sm" data-i="${i}">やる</button></li>`).join('')}</ul></details>` : '';
     const tail = `${sched ? `<details><summary>これからの予定</summary><ul class="sch">${sched}</ul></details>` : ''}${lat}
-      <footer><button class="lnk" id="exp">記録をコピー（先生用）</button></footer>`;
+      <footer><button class="lnk" id="exp">記録をコピー（先生用）</button> <span class="hint" style="font-size:.72rem">版 ${VER}</span></footer>`;
     const bind = () => { app.querySelectorAll('.lat button').forEach(b => b.onclick = () => runTask(pl.later[+b.dataset.i])); const e = $('#exp'); if (e) e.onclick = () => { try { navigator.clipboard.writeText(JSON.stringify(ST)).catch(() => {}); } catch (er) {} e.textContent = 'コピーしました'; }; };
     if (now < P.start) { h(`${head}<div class="today"><p class="big">復習は ${jdate(P.start)} から始まります</p></div>${tail}`); return bind(); }
     if (now > P.end) { h(`${head}<div class="today"><p class="big">この回の復習期間は終わりました</p><p>続きは次回の予定に組み直されます。</p></div>${tail}`); return bind(); }
