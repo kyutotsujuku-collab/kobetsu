@@ -266,7 +266,7 @@
   const tOff = () => { tk(); TM.on = false; };
   document.addEventListener('click', tk, true);
   // 開きっぱなしのタブで古い部品が動き続けないように：日付が変わってから画面に戻ったら、読み込み直す（問題を解いている最中はしない。2026-12-16）
-  const VER = '12/16b'; const LOAD_DAY = today();
+  const VER = '12/16c'; const LOAD_DAY = today();
   const fresh = () => { if (document.visibilityState === 'visible' && today() !== LOAD_DAY && !TM.on) location.reload(); };
   document.addEventListener('visibilitychange', fresh); window.addEventListener('pageshow', e => { if (e.persisted) fresh(); });
   // 受験票に書いた時間（分）。予定を組むときの枠（dayBudget）はこれに P.factor を掛けたもの
@@ -354,7 +354,8 @@
   const kindOf = x => (x.kind === 'first' && P.paper) ? ((P.pages && P.pages[x.key]) ? '冊子 ' + P.pages[x.key] + 'ページ' : 'サイトでやる') : KIND[x.kind];
   function todayView() {
     const pl = buildPlan(); const now = pl.now;
-    const head = `<header><h1>${esc(D.student)} の復習</h1><p class="sum">修得 <b>${pl.mastered}</b> テーマ　<span class="hint">学習中 ${pl.started - pl.mastered}${P.next ? '　次回：' + esc(P.next) : ''}</span></p></header>`;
+    const head = `<header><h1>${esc(D.student)} の復習</h1><p class="sum">修得 <b>${pl.mastered}</b> テーマ　<span class="hint">学習中 ${pl.started - pl.mastered}${P.next ? '　次回：' + esc(P.next) : ''}</span></p></header>
+      <p style="margin:0 0 10px;padding:8px 10px;border:1px solid #d9a400;background:#fff8e1;border-radius:8px;font-size:.88rem;line-height:1.5"><b>開いたら、毎回まずページを更新してください。</b>（記録は消えません）　<button class="sec sm" onclick="location.reload()">更新する</button></p>`;
     const sched = pl.days.filter(d => d.date > now && d.tasks.length).map(d => `<li><b>${jdate(d.date)}</b>　約${d.tasks.reduce((v, x) => v + x.min, 0)}分<ul>${d.tasks.map(x => `<li>${esc(x.set.subject)}：${esc(x.th.title)}${exl(x)} <span class="hint">${kindOf(x)}</span></li>`).join('')}</ul></li>`).join('');
     const d00 = pl.days[0]; const openLat = !(d00 && d00.date === now && d00.tasks.some(x => !x.future));
     const lat = pl.later.length ? `<details${openLat ? ' open' : ''}><summary>時間ができたら（効果が高い順・${pl.later.length}）</summary><p class="hint">予定の分が終わって、まだ時間があるときに。上から順にやるのがおすすめです。${P.paper ? '冊子には刷っていないテーマなので、サイトでいきなり問題を解きます（まちがえた問題にだけ要点と解説が出ます）。' : ''}</p><ul class="lat">${pl.later.map((x, i) => `<li><span><b>${esc(x.set.subject)}</b>：${esc(x.th.title)}${exl(x)} <span class="hint">約${P.paper ? Math.max(5, Math.round(1.5 * x.th.questions.length)) : x.min}分${x.th.gain != null ? '・見込み ＋' + x.th.gain + '点' : ''}</span></span><button class="sec sm" data-i="${i}">やる</button></li>`).join('')}</ul></details>` : '';
