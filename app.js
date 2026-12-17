@@ -266,7 +266,7 @@
   const tOff = () => { tk(); TM.on = false; };
   document.addEventListener('click', tk, true);
   // 開きっぱなしのタブで古い部品が動き続けないように：日付が変わってから画面に戻ったら、読み込み直す（問題を解いている最中はしない。2026-12-16）
-  const VER = '12/16c'; const LOAD_DAY = today();
+  const VER = '12/17'; const LOAD_DAY = today();
   const fresh = () => { if (document.visibilityState === 'visible' && today() !== LOAD_DAY && !TM.on) location.reload(); };
   document.addEventListener('visibilitychange', fresh); window.addEventListener('pageshow', e => { if (e.persisted) fresh(); });
   // 受験票に書いた時間（分）。予定を組むときの枠（dayBudget）はこれに P.factor を掛けたもの
@@ -347,6 +347,8 @@
       if (!placed) later.push({ kind: 'first', min: tmin(x.th, x.key), set: x.set, th: x.th, key: x.key });
     });
     rest.forEach(x => later.push({ kind: 'first', min: tmin(x.th), set: x.set, th: x.th, key: x.key }));
+    // 「時間ができたら」は、どの回のテーマも混ぜて 見込み点÷目安時間 の大きい順（同じなら元の順）。2026-12-17
+    { const ef = t => (t.th.gain != null ? t.th.gain / tmin0(t.th) : -1); later.map((t, i) => [t, i]).sort((x, y) => (ef(y[0]) - ef(x[0])) || (x[1] - y[1])).forEach((p, i) => { later[i] = p[0]; }); }
     const ORD = { r3: 0, r7: 0, first: 1 }; days.forEach(d => d.tasks.sort((a, b) => ORD[a.kind] - ORD[b.kind]));
     return { now, days, later, mastered, total: all.length, started: Object.keys(ST.th).length };
   }
@@ -406,6 +408,7 @@
       ${P.paper ? `<p class="hint" style="margin:14px 0 4px">今日の順番（上から）</p><ol class="tl" style="margin:0;padding-left:1.4em;font-size:.92rem;line-height:1.6">${todo.map(x => `<li>${x.kind === 'first' ? (P.pages && P.pages[x.key] ? '<b>冊子</b> ' + esc(String(P.pages[x.key])) + 'ページ' : '<b>サイト</b>') : '<b>サイト</b>の問題'}：${esc(x.set.subject)}「${esc(x.th.title)}」 <span class="hint">約${x.min}分</span></li>`).join('')}${(!todo.some(x => x.kind !== 'first') && !(P.assume && P.assume[now])) ? '<li><b>サイト</b>：下の「時間ができたら」から1テーマ <span class="hint">約10〜15分（できれば）</span></li>' : ''}</ol>` : ''}</div>${tail}`);
     bind(); $('#go').onclick = () => runTask(t0);
   }
+  window.KOBETSU_LATER = () => buildPlan().later.map(x => ({ key: x.key, gain: x.th.gain, min: tmin0(x.th), exam: x.set.exam }));
   window.KOBETSU_PLAN = () => { const pl = buildPlan(); return pl.days.map(d => ({ date: d.date, tasks: d.tasks.map(x => ({ kind: x.kind, key: x.key, min: x.min, site: rmin(x.th), paper: tmin0(x.th), subject: x.set.subject, title: x.th.title })) })); };
   function runTask(task) {
     const { set, th, key } = task; const now = NOW();
