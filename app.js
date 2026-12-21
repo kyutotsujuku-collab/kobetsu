@@ -349,7 +349,8 @@
     rest.forEach(x => later.push({ kind: 'first', min: tmin(x.th), set: x.set, th: x.th, key: x.key }));
     // 「時間ができたら」は、どの回のテーマも混ぜて 見込み点÷目安時間 の大きい順（同じなら元の順）。2026-12-17
     { const ef = t => (t.th.gain != null ? t.th.gain / tmin0(t.th) : -1); later.map((t, i) => [t, i]).sort((x, y) => (ef(y[0]) - ef(x[0])) || (x[1] - y[1])).forEach((p, i) => { later[i] = p[0]; }); }
-    const ORD = { r3: 0, r7: 0, first: 1 }; days.forEach(d => d.tasks.sort((a, b) => ORD[a.kind] - ORD[b.kind]));
+    // 冊子の回：冊子をやったかのチェックを先に、確認の問題（再チェック）をあとに（2026-12-21）
+    const ORD = (P && P.paper) ? { first: 0, r3: 1, r7: 1 } : { r3: 0, r7: 0, first: 1 }; days.forEach(d => d.tasks.sort((a, b) => ORD[a.kind] - ORD[b.kind]));
     return { now, days, later, mastered, total: all.length, started: Object.keys(ST.th).length };
   }
   const KIND = { first: (P && P.paper) ? '新しいテーマ' : 'インプット → アウトプット → まとめ', r3: '3日後の再チェック', r7: '1週間後の再チェック' };
@@ -405,6 +406,11 @@
       <p class="cnt">あと <b>${todo.length}</b> つ・約 <b>${todo.reduce((v, x) => v + x.min, 0)}</b> 分${doneToday.length ? '　<span class="hint">（終わった数 ' + doneToday.length + '）</span>' : ''}</p>
       <div class="nextup"><span class="tag">${esc(t0.set.subject)}</span><b>${esc(t0.th.title)}</b>${exl(t0)}<span class="hint">${kindOf(t0)}・約${t0.min}分${t0.kind === 'first' && t0.th.gain != null ? '・見込み ＋' + t0.th.gain + '点' : ''}</span></div>
       <button class="pri wide" id="go">${doneToday.length ? '続ける' : 'はじめる'}</button>
+      ${P.paper ? (() => { const bk = todo.filter(x => x.kind === 'first'), rv = todo.filter(x => x.kind !== 'first'); const mm = a => a.reduce((v, x) => v + x.min, 0);
+        return `<div class="hint" style="margin:14px 0 0;padding:10px 12px;border:1px solid #ddd;border-radius:8px;line-height:1.7"><b>この一覧の見方</b><br>
+        ${bk.length ? `・<b>冊子</b>（${bk.length}つ・約${mm(bk)}分）：紙の「復習の予定」の、今日までの分です。冊子でやったら、ここで「終わった」を押します。先に出ます。<br>` : ''}
+        ${rv.length ? `・<b>サイトの問題</b>（${rv.length}つ・約${mm(rv)}分）：前にやったテーマを覚えているかの確認です（やった3日後と1週間後に出ます。1つ4〜5分）。前の回の模試の分や、先の日にできなかった分もここに入ります。<br>` : ''}
+        ・使った時間が受験票に書いた時間（${decl}分）になったら、続けるかどうかを聞きます。「今日はここまで」にした残りは、明日からの予定に入れ直します。</div>`; })() : ''}
       ${P.paper ? `<p class="hint" style="margin:14px 0 4px">今日の順番（上から）</p><ol class="tl" style="margin:0;padding-left:1.4em;font-size:.92rem;line-height:1.6">${todo.map(x => `<li>${x.kind === 'first' ? (P.pages && P.pages[x.key] ? '<b>冊子</b> ' + esc(String(P.pages[x.key])) + 'ページ' : '<b>サイト</b>') : '<b>サイト</b>の問題'}：${esc(x.set.subject)}「${esc(x.th.title)}」 <span class="hint">約${x.min}分</span></li>`).join('')}${(!todo.some(x => x.kind !== 'first') && !(P.assume && P.assume[now])) ? '<li><b>サイト</b>：下の「時間ができたら」から1テーマ <span class="hint">約10〜15分（できれば）</span></li>' : ''}</ol>` : ''}</div>${tail}`);
     bind(); $('#go').onclick = () => runTask(t0);
   }
