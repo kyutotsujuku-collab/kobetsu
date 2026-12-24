@@ -267,7 +267,7 @@
   const tOff = () => { tk(); TM.on = false; };
   document.addEventListener('click', tk, true);
   // 開きっぱなしのタブで古い部品が動き続けないように：日付が変わってから画面に戻ったら、読み込み直す（問題を解いている最中はしない。2026-12-16）
-  const VER = '12/24b'; const LOAD_DAY = today();
+  const VER = '12/24c'; const LOAD_DAY = today();
   const fresh = () => { if (document.visibilityState === 'visible' && today() !== LOAD_DAY && !TM.on) location.reload(); };
   document.addEventListener('visibilitychange', fresh); window.addEventListener('pageshow', e => { if (e.persisted) fresh(); });
   // 受験票に書いた時間（分）。予定を組むときの枠（dayBudget）はこれに P.factor を掛けたもの
@@ -351,11 +351,12 @@
     // 「時間ができたら」は、どの回のテーマも混ぜて 見込み点÷目安時間 の大きい順（同じなら元の順）。2026-12-17
     { const ef = t => (t.th.gain != null ? t.th.gain / tmin0(t.th) : -1); later.map((t, i) => [t, i]).sort((x, y) => (ef(y[0]) - ef(x[0])) || (x[1] - y[1])).forEach((p, i) => { later[i] = p[0]; }); }
     // 冊子の回：冊子をやったかのチェックを先に、確認の問題（再チェック）をあとに（2026-12-21）
-    // 今日やることの並び：①その日やるべきこと → ②前の日までのやり残し（→ ③「時間ができたら」は別の一覧で下に出す）。それぞれの中は従来どおり冊子が先（2026-12-24）
+    // 今日やることの並び：①その日やるべきこと → ②前の日までのやり残し（→ ③「時間ができたら」は別の一覧で下に出す）。①の中は従来どおり冊子が先、②の中は③と同じ「見込み点÷目安時間」の大きい順（冊子と確認の問題を混ぜる。2026-12-24）
     // ②＝紙の予定の日が過ぎた冊子テーマ／確認の期限が前の日までだった再チェック（間が全部休みの日だったものは①）
     const over = due => { for (let s = due; s < now; s = addDay(s, 1)) if (dayBudget(s) > 0) return true; return false; };
     if (days.length && days[0].date === now) days[0].tasks.forEach(x => { if (x.kind !== 'first' && !x.future) x.late = over(ST.th[x.key].due); });
-    const ORD = (P && P.paper) ? { first: 0, r3: 1, r7: 1 } : { r3: 0, r7: 0, first: 1 }; days.forEach(d => d.tasks.sort((a, b) => ((a.late ? 1 : 0) - (b.late ? 1 : 0)) || (ORD[a.kind] - ORD[b.kind])));
+    const eff2 = t => (t.th.gain != null ? t.th.gain / tmin0(t.th) : -1);
+    const ORD = (P && P.paper) ? { first: 0, r3: 1, r7: 1 } : { r3: 0, r7: 0, first: 1 }; days.forEach(d => d.tasks.sort((a, b) => ((a.late ? 1 : 0) - (b.late ? 1 : 0)) || (a.late && b.late ? eff2(b) - eff2(a) : 0) || (ORD[a.kind] - ORD[b.kind])));
     return { now, days, later, mastered, total: all.length, started: Object.keys(ST.th).length };
   }
   const KIND = { first: (P && P.paper) ? '新しいテーマ' : 'インプット → アウトプット → まとめ', r3: '3日後の再チェック', r7: '1週間後の再チェック' };
@@ -424,12 +425,12 @@
       ${P.paper ? (() => { const bk = todo.filter(x => x.kind === 'first'), rv = todo.filter(x => x.kind !== 'first'); const mm = a => a.reduce((v, x) => v + x.min, 0);
         return `<div class="hint" style="margin:14px 0 0;padding:10px 12px;border:1px solid #ddd;border-radius:8px;line-height:1.7"><b>この一覧の見方</b><br>
         ・<b>全部やり切る必要はありません。</b>受験票に書いた時間（${decl}分）の中で、上から順に、やれるところまでやります。<br>
-        ・順番は、<b>①今日やること → ②やり残し</b>（前の日までに終わらなかった分）<b> → ③時間ができたら</b>（この下の一覧。やらなくてもおくれにはなりません）です。<br>
+        ・順番は、<b>①今日やること → ②やり残し</b>（前の日までに終わらなかった分。効果が高い順）<b> → ③時間ができたら</b>（この下の一覧。やらなくてもおくれにはなりません）です。<br>
         ${bk.length ? `・<b>冊子</b>（${bk.length}つ・約${mm(bk)}分）：紙の「復習の予定」の、今日までの分です。冊子でやったら、ここで「終わった」を押します。<br>` : ''}
         ${rv.length ? `・<b>サイトの問題</b>（${rv.length}つ・約${mm(rv)}分）：前にやったテーマを覚えているかの確認です（やった3日後と1週間後に出ます。1つ4〜5分）。前の回の模試の分や、先の日にできなかった分もここに入ります。<b>今日やらないと、次の確認がおくれます。</b><br>
-        ${(bk.length && rv.length) ? `・ふつうは冊子が先です。冊子が終わっていなくても、上の「先にサイトの問題をやる」を押すと、サイトの問題を先にできます（冊子はそのあと）。<br>` : ''}` : ''}
+        ${(bk.length && rv.length) ? `・①の中は、冊子が先です。冊子が終わっていなくても、上の「先にサイトの問題をやる」を押すと、サイトの問題を先にできます（冊子はそのあと）。<br>` : ''}` : ''}
         ・時間になったら、続けるかどうかを聞きます。「今日はここまで」にした残りは、明日からの予定に入れ直します。</div>`; })() : ''}
-      ${P.paper ? `<p class="hint" style="margin:14px 0 4px">今日の順番（上から）</p><ol class="tl" style="margin:0;padding-left:1.4em;font-size:.92rem;line-height:1.6">${todo.map((x, i) => `${i === 0 || !!todo[i - 1].late !== !!x.late ? `<li style="list-style:none;margin:8px 0 2px -1.4em;font-weight:700">${x.late ? '② やり残し（前の日までの分）' : '① 今日やること'}</li>` : ''}<li value="${i + 1}">${x.kind === 'first' ? (P.pages && P.pages[x.key] ? '<b>冊子</b> ' + esc(String(P.pages[x.key])) + 'ページ' : '<b>サイト</b>') : '<b>サイト</b>の問題'}：${esc(x.set.subject)}「${esc(x.th.title)}」 <span class="hint">約${x.min}分</span></li>`).join('')}${(!todo.some(x => x.kind !== 'first') && !(P.assume && P.assume[now])) ? '<li><b>サイト</b>：下の「時間ができたら」から1テーマ <span class="hint">約10〜15分（できれば）</span></li>' : ''}</ol>` : ''}</div>${tail}`);
+      ${P.paper ? `<p class="hint" style="margin:14px 0 4px">今日の順番（上から）</p><ol class="tl" style="margin:0;padding-left:1.4em;font-size:.92rem;line-height:1.6">${todo.map((x, i) => `${i === 0 || !!todo[i - 1].late !== !!x.late ? `<li style="list-style:none;margin:8px 0 2px -1.4em;font-weight:700">${x.late ? '② やり残し（前の日までの分・効果が高い順）' : '① 今日やること'}</li>` : ''}<li value="${i + 1}">${x.kind === 'first' ? (P.pages && P.pages[x.key] ? '<b>冊子</b> ' + esc(String(P.pages[x.key])) + 'ページ' : '<b>サイト</b>') : '<b>サイト</b>の問題'}：${esc(x.set.subject)}「${esc(x.th.title)}」 <span class="hint">約${x.min}分</span></li>`).join('')}${(!todo.some(x => x.kind !== 'first') && !(P.assume && P.assume[now])) ? '<li><b>サイト</b>：下の「時間ができたら」から1テーマ <span class="hint">約10〜15分（できれば）</span></li>' : ''}</ol>` : ''}</div>${tail}`);
     bind(); $('#go').onclick = () => runTask(Object.assign({}, t0, { canSwap: canSwap && !siteFirst }));
     if ($('#swap')) $('#swap').onclick = () => { if (ST.sitefirst[now]) delete ST.sitefirst[now]; else ST.sitefirst[now] = true; save(ST); todayView(); };
   }
