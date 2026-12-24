@@ -256,6 +256,7 @@
     else if (D.sets.length) ex[D.sets[D.sets.length - 1].exam] = 1; return ex; };
   const exl = x => curExams()[x.set.exam] ? '' : ` <span class="hint">（${esc(x.set.exam)}）</span>`;
   ST.used = ST.used || {};     // {日付: 秒}  その日に実際に使った時間（サイトの問題は実測、冊子は目安の分）
+  ST.sitefirst = ST.sitefirst || {};   // {日付: true}  その日は「サイトの問題を先に、冊子はあとで」にした（2026-12-24）
   ST.ask = ST.ask || {};       // {日付: {stop|over|end: true}}  その日に「どうするか」を聞いた結果
   // 実測：問題を解いている間だけ数える。操作と操作の間が3分を超えたら、3分までしか数えない（放置した時間を入れない）
   const CLOCK = window.KOBETSU_CLOCK || (() => Date.now());
@@ -369,6 +370,10 @@
     if (now < P.start) { h(`${head}<div class="today"><p class="big">復習は ${jdate(P.start)} から始まります</p></div>${tail}`); return bind(); }
     if (now > P.end) { h(`${head}<div class="today"><p class="big">この回の復習期間は終わりました</p><p>続きは次回の予定に組み直されます。</p></div>${tail}`); return bind(); }
     const d0 = pl.days[0]; const todo = d0 && d0.date === now ? d0.tasks.filter(x => !x.future) : [];
+    // その日が期限のサイトの問題があるとき、本人が選べば、冊子より先にサイトの問題を出す（2026-12-24）
+    const canSwap = !!(P.paper && todo.some(x => x.kind === 'first') && todo.some(x => x.kind !== 'first'));
+    const siteFirst = canSwap && !!ST.sitefirst[now];
+    if (siteFirst) { const rv0 = todo.filter(x => x.kind !== 'first'), bk0 = todo.filter(x => x.kind === 'first'); todo.length = 0; rv0.concat(bk0).forEach(x => todo.push(x)); }
     const doneToday = ST.done.filter(x => x.date === now);
     const decl = declMin(now), um = usedMin(now), A = askOf(now);
     // (ア) 今日の分が終わっていないのに、使った時間が受験票の時間に達した → 続けるか、ここまでにするかを聞く（1日1回）
@@ -407,14 +412,17 @@
       <p class="cnt">あと <b>${todo.length}</b> つ・約 <b>${todo.reduce((v, x) => v + x.min, 0)}</b> 分${doneToday.length ? '　<span class="hint">（終わった数 ' + doneToday.length + '）</span>' : ''}</p>
       <div class="nextup"><span class="tag">${esc(t0.set.subject)}</span><b>${esc(t0.th.title)}</b>${exl(t0)}<span class="hint">${kindOf(t0)}・約${t0.min}分${t0.kind === 'first' && t0.th.gain != null ? '・見込み ＋' + t0.th.gain + '点' : ''}</span></div>
       <button class="pri wide" id="go">${doneToday.length ? '続ける' : 'はじめる'}</button>
+      ${canSwap ? `<p style="margin:10px 0 0"><button class="sec wide" id="swap">${siteFirst ? '冊子を先にもどす' : '先にサイトの問題をやる（冊子はあとで）'}</button></p><p class="hint" style="margin:4px 0 0">${siteFirst ? 'いまは、サイトの問題が先・冊子があとの順です。' : '冊子がまだ終わっていなくても、今日が期限のサイトの問題を先にできます。'}</p>` : ''}
       ${P.paper ? (() => { const bk = todo.filter(x => x.kind === 'first'), rv = todo.filter(x => x.kind !== 'first'); const mm = a => a.reduce((v, x) => v + x.min, 0);
         return `<div class="hint" style="margin:14px 0 0;padding:10px 12px;border:1px solid #ddd;border-radius:8px;line-height:1.7"><b>この一覧の見方</b><br>
         ・<b>全部やり切る必要はありません。</b>受験票に書いた時間（${decl}分）の中で、上から順に、やれるところまでやります。<br>
-        ${bk.length ? `・<b>冊子</b>（${bk.length}つ・約${mm(bk)}分）：紙の「復習の予定」の、今日までの分です。冊子でやったら、ここで「終わった」を押します。先に出ます。<br>` : ''}
-        ${rv.length ? `・<b>サイトの問題</b>（${rv.length}つ・約${mm(rv)}分）：前にやったテーマを覚えているかの確認です（やった3日後と1週間後に出ます。1つ4〜5分）。前の回の模試の分や、先の日にできなかった分もここに入ります。<br>` : ''}
+        ${bk.length ? `・<b>冊子</b>（${bk.length}つ・約${mm(bk)}分）：紙の「復習の予定」の、今日までの分です。冊子でやったら、ここで「終わった」を押します。<br>` : ''}
+        ${rv.length ? `・<b>サイトの問題</b>（${rv.length}つ・約${mm(rv)}分）：前にやったテーマを覚えているかの確認です（やった3日後と1週間後に出ます。1つ4〜5分）。前の回の模試の分や、先の日にできなかった分もここに入ります。<b>今日やらないと、次の確認がおくれます。</b><br>
+        ${(bk.length && rv.length) ? `・ふつうは冊子が先です。冊子が終わっていなくても、上の「先にサイトの問題をやる」を押すと、サイトの問題を先にできます（冊子はそのあと）。<br>` : ''}` : ''}
         ・時間になったら、続けるかどうかを聞きます。「今日はここまで」にした残りは、明日からの予定に入れ直します。</div>`; })() : ''}
       ${P.paper ? `<p class="hint" style="margin:14px 0 4px">今日の順番（上から）</p><ol class="tl" style="margin:0;padding-left:1.4em;font-size:.92rem;line-height:1.6">${todo.map(x => `<li>${x.kind === 'first' ? (P.pages && P.pages[x.key] ? '<b>冊子</b> ' + esc(String(P.pages[x.key])) + 'ページ' : '<b>サイト</b>') : '<b>サイト</b>の問題'}：${esc(x.set.subject)}「${esc(x.th.title)}」 <span class="hint">約${x.min}分</span></li>`).join('')}${(!todo.some(x => x.kind !== 'first') && !(P.assume && P.assume[now])) ? '<li><b>サイト</b>：下の「時間ができたら」から1テーマ <span class="hint">約10〜15分（できれば）</span></li>' : ''}</ol>` : ''}</div>${tail}`);
-    bind(); $('#go').onclick = () => runTask(t0);
+    bind(); $('#go').onclick = () => runTask(Object.assign({}, t0, { canSwap: canSwap && !siteFirst }));
+    if ($('#swap')) $('#swap').onclick = () => { if (ST.sitefirst[now]) delete ST.sitefirst[now]; else ST.sitefirst[now] = true; save(ST); todayView(); };
   }
   window.KOBETSU_LATER = () => buildPlan().later.map(x => ({ key: x.key, gain: x.th.gain, min: tmin0(x.th), exam: x.set.exam }));
   window.KOBETSU_PLAN = () => { const pl = buildPlan(); return pl.days.map(d => ({ date: d.date, tasks: d.tasks.map(x => ({ kind: x.kind, key: x.key, min: x.min, site: rmin(x.th), paper: tmin0(x.th), subject: x.set.subject, title: x.th.title })) })); };
@@ -436,7 +444,9 @@
         <p>このテーマは<b>冊子で</b>やります。冊子の${esc(String(pg))}ページを、最後の問題まで解いて、右側の解答・解説で答え合わせをしてください。</p>
         <p class="hint">終わったら下のボタンを押します（記録だけ）。数日後と1週間後に、このサイトで同じ考え方の問題が出ます。${isAssumed(key) ? '<br>このテーマは、ボタンを押し忘れても予定どおりに進みます。' : ''}</p>
         <button class="pri wide" id="pdone">冊子で終わった</button>
-        <p style="margin-top:14px"><button class="lnk" id="pback">まだ終わっていない（もどる）</button>　<button class="lnk" id="psite">冊子が手元にない（サイトでやる）</button></p></div>`);
+        <p style="margin-top:14px"><button class="lnk" id="pback">まだ終わっていない（もどる）</button>　<button class="lnk" id="psite">冊子が手元にない（サイトでやる）</button></p>
+        ${task.canSwap ? '<p style="margin-top:6px"><button class="sec wide" id="pswap">先にサイトの問題をやる（この冊子はあとで）</button></p>' : ''}</div>`);
+      if ($('#pswap')) $('#pswap').onclick = () => { ST.sitefirst[now] = true; save(ST); todayView(); };
       $('#pdone').onclick = () => { ST.th[key] = { stage: 'r3', d0: now, due: addDay(now, 3) }; TM.task = task.min * 60; ST.used[now] = (ST.used[now] || 0) + task.min * 60; fin();
         const ses = { set: set.id, theme: th.id, date: now, kind: 'paper', results: {} }; ST.sessions = ST.sessions || []; ST.sessions.push(ses); save(ST); report(ses, set, th);
         h(`<header><h1>${esc(D.student)} の復習</h1></header><div class="today"><p class="big">記録しました</p><p>${jdate(addDay(now, 3))}からあとの復習がある日に、このサイトで問題が出ます。</p><button class="pri wide" id="pnext">もどる</button></div>`); $('#pnext').onclick = back; };
