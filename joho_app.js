@@ -33,7 +33,7 @@
   function card(b) {
     const n = b.questions.length, ok = okCount(b), tr = tried(b);
     const st = tr === 0 ? 'まだ解いていません' : `正解 ${ok} / ${n} 問` + (ok === n ? '　全問正解' : '');
-    return `<div class="jb"><h3>${esc(b.title)}</h3>${b.why ? `<p class="why">${esc(b.why)}</p>` : ''}
+    return `<div class="jb"><h3>${esc(b.title)}</h3>${b.why ? `<p class="why">${esc(b.why)}</p>` : ''}${b.paper ? `<p class="why" style="color:var(--c);font-weight:700">先に紙でインプット：${esc(b.paper)}</p>` : ''}
       <div class="bar"><i style="width:${Math.round(ok / n * 100)}%"></i></div>
       <div class="row"><span class="prog">${st}</span>
       <button class="pri" style="flex:0 0 auto" data-go="${esc(b.id)}">${tr === 0 ? '解く' : (ok === n ? 'もう一度' : '続きを解く')}</button></div></div>`;
@@ -43,9 +43,9 @@
     h(`${css}<header><a class="back" href="index.html">← 復習サイトにもどる</a><h1>${esc(J.student)} の 情報の問題</h1>
       <p class="sum">正解 <b>${nOk}</b> / ${nAll} 問</p></header>
       <div class="note"><b>このページについて</b><br>
-      ・模試①②③の情報で落とした所から、${esc(J.student)}用に選んだ問題です。<b>上にあるものほど、点につながりやすい分野</b>です。<br>
+      ・模試①②③の情報で落とした所から、${esc(J.student)}用に選んだ問題です。${J.order_note ? esc(J.order_note) : '<b>上にあるものほど、点につながりやすい分野</b>です。'}<br>
       ・「今日の復習」や冊子とは<b>別</b>です。数や時間には入りません。時間があるときに、好きな所から解いてください。<br>
-      ・冊子や問題用紙は要りません。プログラムと計算の問題は、紙に表を書きながら解くのがおすすめです。<br>
+      ・${J.paper_note ? esc(J.paper_note) : '冊子や問題用紙は要りません。'}プログラムと計算の問題は、紙に表を書きながら解くのがおすすめです。<br>
       ・まちがえた問題は、その分野の最後にもう一度出ます。</div>
       <h2 class="sec2">模試で落とした分野（上から順に）</h2>
       ${J.blocks.map(card).join('')}
