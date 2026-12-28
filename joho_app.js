@@ -43,7 +43,7 @@
     h(`${css}<header><a class="back" href="index.html">← 復習サイトにもどる</a><h1>${esc(J.student)} の 情報の問題</h1>
       <p class="sum">正解 <b>${nOk}</b> / ${nAll} 問</p></header>
       <div class="note"><b>このページについて</b><br>
-      ・模試①②③の情報で落とした所から、${esc(J.student)}用に選んだ問題です。${J.order_note ? esc(J.order_note) : '<b>上にあるものほど、点につながりやすい分野</b>です。'}<br>
+      ・${J.rounds ? esc(J.rounds) : '模試①②③'}の情報で落とした所から、${esc(J.student)}用に選んだ問題です。${J.order_note ? esc(J.order_note) : '<b>上にあるものほど、点につながりやすい分野</b>です。'}<br>
       ・「今日の復習」や冊子とは<b>別</b>です。数や時間には入りません。時間があるときに、好きな所から解いてください。<br>
       ・${J.paper_note ? esc(J.paper_note) : '冊子や問題用紙は要りません。'}プログラムと計算の問題は、紙に表を書きながら解くのがおすすめです。<br>
       ・まちがえた問題は、その分野の最後にもう一度出ます。</div>
